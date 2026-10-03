@@ -3241,6 +3241,19 @@ function renderSchedule() {
 
     renderOverlayBlocks();
     renderNotimeChips();
+    syncScheduleEmpty();
+}
+
+/** Composed getting-started view over the grid while the plan has no course */
+function syncScheduleEmpty() {
+    const el = document.getElementById('scheduleEmpty');
+    if (!el) return;
+    const hasCourses = state.selectedCourses.some(id => !!findCourseById(id));
+    if (hasCourses) {
+        el.hidden = true;
+    } else {
+        el.hidden = false;
+    }
 }
 
 /** True right after table rebuild/tab switch → blocks play their entrance */

@@ -88,16 +88,17 @@
     --bg-elevated: #252525;
     --bg-hover: #2a2a2a;
 
-    /* Text Colors */
+    /* Text Colors — all levels clear WCAG AA on their own surface
+       (secondary 7.6:1, tertiary 4.5–5.4:1, muted 4.5:1 on bg-primary) */
     --text-primary: #ffffff;
     --text-secondary: #a0a0a0;
-    --text-tertiary: #6b6b6b;
-    --text-muted: #4a4a4a;
+    --text-tertiary: #858585;
+    --text-muted: #7d7d7d;
 
-    /* Border Colors */
+    /* Border Colors — focus/hover borders hold 3:1 against their surfaces */
     --border-primary: #2d2d2d;
     --border-secondary: #3d3d3d;
-    --border-focus: #5d5d5d;
+    --border-focus: #6e6e6e;
 
     /* Accent Colors */
     --accent-primary: #ffffff;
@@ -122,10 +123,11 @@
     --glass-header: rgba(10, 10, 10, 0.82);
     --overlay-veil: rgba(0, 0, 0, 0.72);
 
-    /* Schedule blocks: light-gray chips with dark ink, both themes */
+    /* Schedule blocks: light-gray chips with dark ink, both themes.
+       Faint ink raised to 0.55 alpha → 4.5:1 on the chip background. */
     --block-ink: #0a0a0a;
-    --block-ink-soft: rgba(0, 0, 0, 0.58);
-    --block-ink-faint: rgba(0, 0, 0, 0.42);
+    --block-ink-soft: rgba(0, 0, 0, 0.62);
+    --block-ink-faint: rgba(0, 0, 0, 0.55);
 
     /* Active tab: inverted chip */
     --tab-active-bg: #f5f5f5;
@@ -149,16 +151,17 @@
     --bg-elevated: #e8e8e8;
     --bg-hover: #e0e0e0;
 
-    /* Text Colors */
+    /* Text Colors — AA on #f5f5f5 (secondary 8.1:1, tertiary 4.9:1,
+       muted 4.5:1) */
     --text-primary: #0a0a0a;
     --text-secondary: #4a4a4a;
     --text-tertiary: #6b6b6b;
-    --text-muted: #9a9a9a;
+    --text-muted: #707070;
 
-    /* Border Colors */
+    /* Border Colors — focus/hover borders hold 3:1 against their surfaces */
     --border-primary: #d0d0d0;
     --border-secondary: #c0c0c0;
-    --border-focus: #909090;
+    --border-focus: #858585;
 
     /* Accent Colors */
     --accent-primary: #0a0a0a;
@@ -170,7 +173,7 @@
     --warning: #d97706;
     --danger: #dc2626;
     --danger-contrast: #ffffff;
-    --info: #64748b;
+    --info: #5b6b80;
     --danger-tint: rgba(220, 38, 38, 0.09);
     --success-tint: rgba(22, 163, 74, 0.1);
     --warning-tint: rgba(217, 119, 6, 0.1);
@@ -181,10 +184,11 @@
     --glass-header: rgba(255, 255, 255, 0.82);
     --overlay-veil: rgba(0, 0, 0, 0.5);
 
-    /* Schedule blocks: light-gray chips with dark ink, both themes */
+    /* Schedule blocks: light-gray chips with dark ink, both themes.
+       Faint ink raised to 0.55 alpha → 4.5:1 on the chip background. */
     --block-ink: #0a0a0a;
-    --block-ink-soft: rgba(0, 0, 0, 0.58);
-    --block-ink-faint: rgba(0, 0, 0, 0.42);
+    --block-ink-soft: rgba(0, 0, 0, 0.62);
+    --block-ink-faint: rgba(0, 0, 0, 0.55);
 
     /* Active tab: inverted chip */
     --tab-active-bg: #171717;
@@ -272,6 +276,28 @@ body.modal-open {
     color: var(--bg-primary);
 }
 
+/* Typography defaults: headings never leave an orphan word on its own line,
+   paragraphs wrap naturally, and every number in the UI uses tabular figures
+   so counters (units, capacity, cost) don't jitter as they change. */
+h1, h2, h3, h4, h5, h6 {
+    text-wrap: balance;
+}
+
+p {
+    text-wrap: pretty;
+}
+
+.summary-value,
+.panel-count,
+.schedule-tab-count,
+.cost-value,
+.header-stats .summary-value,
+.schedule-table .time-header th {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+}
+
+
 /* Scrollbar */
 ::-webkit-scrollbar {
     width: 8px;
@@ -295,6 +321,29 @@ body.modal-open {
 :focus-visible {
     outline: 2px solid var(--text-primary);
     outline-offset: 2px;
+}
+
+/* Keyboard skip-link: off-screen until focused, then a solid pill
+   (no transparency — it sits over the glass header) */
+.skip-link {
+    position: fixed;
+    top: var(--space-3);
+    inset-inline-start: var(--space-3);
+    z-index: calc(var(--z-toast) + 1);
+    padding: var(--space-2) var(--space-4);
+    background-color: var(--text-primary);
+    color: var(--bg-primary);
+    border-radius: var(--radius-md);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-semibold);
+    text-decoration: none;
+    transform: translateY(calc(-100% - var(--space-4)));
+    transition: transform var(--transition-fast) var(--ease-out-ui);
+}
+
+.skip-link:focus-visible {
+    transform: translateY(0);
+    outline-offset: 3px;
 }
 
 /* ─────────────────────────────────────────────────────────────
@@ -370,6 +419,7 @@ body.modal-open {
    Desktop: inline pills between the logo and the actions. */
 .header-stats {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: center;
     gap: var(--space-4);
@@ -1010,6 +1060,19 @@ body.modal-open {
 .btn-add-course:disabled {
     opacity: 0.6;
     cursor: not-allowed;
+}
+
+/* Press feedback on the card itself and its CTA — the UI answers the finger */
+@media (hover: none), (pointer: coarse) {
+    .course-result:active {
+        transform: scale(0.99);
+        transition-duration: 80ms;
+    }
+}
+
+.btn-add-course:active:not(:disabled) {
+    transform: scale(0.97);
+    transition-duration: 80ms;
 }
 
 .btn-add-course.selected {
@@ -2850,6 +2913,11 @@ select[data-filter]:hover {
     border-color: var(--tab-active-bg);
 }
 
+.schedule-tab:active {
+    transform: scale(0.96);
+    transition-duration: 80ms;
+}
+
 .schedule-tab-count {
     padding: 0 6px;
     border-radius: 999px;
@@ -2953,6 +3021,73 @@ select[data-filter]:hover {
 .table-wrapper {
     overflow-x: auto;
     padding: var(--space-4);
+}
+
+/* Wrapper that lets the empty state sit centered on top of the grid.
+   It sits in the schedule's flex column, so it forwards flex sizing to the
+   scrolling .table-wrapper below it — otherwise the grid can't scroll. */
+.table-region {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+
+.schedule-empty {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    padding: var(--space-8) var(--space-6);
+    text-align: center;
+    background-color: rgba(10, 10, 10, 0.72);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+    animation: empty-in 240ms ease-out both;
+}
+
+.light-mode .schedule-empty {
+    background-color: rgba(245, 245, 245, 0.74);
+}
+
+.schedule-empty[hidden] {
+    display: none;
+}
+
+.schedule-empty-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    margin-bottom: var(--space-2);
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius-lg);
+    background-color: var(--bg-secondary);
+    color: var(--text-secondary);
+}
+
+.schedule-empty-icon svg {
+    width: 26px;
+    height: 26px;
+}
+
+.schedule-empty-title {
+    font-size: var(--font-size-md);
+    font-weight: var(--font-semibold);
+    color: var(--text-primary);
+}
+
+.schedule-empty-hint {
+    max-width: 34ch;
+    font-size: var(--font-size-sm);
+    line-height: 1.8;
+    color: var(--text-secondary);
 }
 
 .schedule-table {
