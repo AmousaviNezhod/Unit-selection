@@ -185,10 +185,9 @@ function comboRenderSearch(containerId, candidates, mode) {
  */
 function generateCombos() {
     const perCode = comboState.wanted
-        .map(code => getCourseVariants(code))
-        .filter(variants => variants.length);
+        .map(code => getCourseVariants(code).filter(isSelectable));
 
-    if (!perCode.length) return { combos: [], blockers: [] };
+    if (!perCode.length || perCode.some(groups => !groups.length)) return { combos: [], blockers: [] };
 
     const MAX_COMBOS = 500;
     const combos = [];
@@ -312,7 +311,12 @@ function renderCombos() {
 
 /** Replace the main selection with this combo (bypassing per-add toasts) */
 function applyCombo(ids, btn) {
-    state.selectedCourses = ids.filter(id => findCourseById(id));
+    const before = [...state.selectedCourses];
+    if (ids.some(id => !findCourseById(id) || !isSelectable(findCourseById(id)))) {
+        showToast('یک یا چند درس این ترکیب دیگر قابل انتخاب نیست', 'warning');
+        return;
+    }
+    state.selectedCourses = [...ids];
     // saveSchedules (script.js) keeps the active tab in sync when tabs exist;
     // falls back to the legacy key on older builds
     if (typeof saveSchedules === 'function') saveSchedules();
@@ -322,6 +326,7 @@ function applyCombo(ids, btn) {
     updateUnitsFlag();
     refreshLists();
     renderSchedule();
+    pushHistory(before);
     btn.textContent = '✔ انتخاب شد';
     btn.classList.add('applied');
     showToast(`ترکیب انتخاب شد (${toPersianNumber(state.selectedCourses.length)} درس)`, 'success');

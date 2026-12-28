@@ -430,7 +430,7 @@ p {
 }
 
 @media (max-width: 1023px) {
-    :root { --m-header-h: 139px; }
+
     .header-content {
         flex-wrap: wrap;
     }
@@ -2816,6 +2816,8 @@ select[data-filter]:hover {
     *::after {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        transition-delay: 0s !important;
         scroll-behavior: auto !important;
     }
 
@@ -3537,7 +3539,7 @@ select[data-filter]:hover {
 
 .modal-overlay.active .modal-content {
     /* Enter: full-duration rise */
-    transform: scale(1) translateY(0);
+    transform: translateY(0);
     opacity: 1;
     transition: transform var(--modal-dur) var(--ease-modal),
                 opacity var(--modal-dur) var(--ease-modal);
@@ -4462,39 +4464,10 @@ select[data-filter]:hover {
         display: none !important;
     }
 
-    /* FIX: horizontal shift between tabs.
-       The schedule view is taller than the viewport → a vertical scrollbar
-       appears; the courses view locks the body (height:100dvh; overflow:
-       hidden) → the scrollbar disappears. Each appearance/disappearance
-       resizes the viewport (scrollbar gutter) and every full-width element
-       jumps sideways. Reserve the scrollbar gutter on every view so the
-       gutter never flips; combined with the per-view locks below, both
-       pages stay exactly innerWidth wide across a tab switch. */
-    html { scrollbar-gutter: stable; }
-
-    /* Schedule view: the document scrolls naturally (header sticky, footer
-       scrolls away with content — the floating dock stays above it). */
-    body:not(.view-courses):not(.view-pushing) {
-        height: auto;
-        min-height: 100dvh;
-        overflow: visible;
-    }
-    body:not(.view-courses):not(.view-pushing) > .main-container {
-        overflow: visible;
-    }
-
-    /* Courses view + tab-push transition: a viewport-filling workspace.
-       The document is locked here (this is the state that used to flip the
-       scrollbar on/off); the stable gutter keeps the width pinned anyway. */
-    body.view-courses,
-    body.view-pushing {
+    body.view-courses {
         height: 100dvh;
+        min-height: 0;
         overflow: hidden;
-    }
-    body.view-courses > .main-container,
-    body.view-pushing > .main-container {
-        overflow-y: auto;
-        scrollbar-gutter: stable;
     }
 
     /* Schedule fills the remaining row height; wrapper scrolls internally */
@@ -4669,36 +4642,14 @@ select[data-filter]:hover {
 }
 
 /* ─────────────────────────────────────────────────────────────
-   MOBILE DOCK — one FAB + bottom-sheet menu (phones only)
-   Replaces the cramped 9-button bar: the FAB opens a sheet that
-   slides up holding every action as a grid of labelled buttons.
+   MOBILE NAVIGATION AND TOOLS
    ───────────────────────────────────────────────────────────── */
 .mobile-action-bar {
     display: none; /* desktop: inline buttons stay above the schedule */
     position: fixed;
-    bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
-    left: var(--space-3);
-    right: var(--space-3);
-    z-index: var(--z-dropdown);
+    inset: auto 0 var(--dock-bottom);
+    z-index: 210;
     pointer-events: none; /* children re-enable so the bar never blocks taps */
-}
-
-/* Pill dock: quick actions inline, FAB is the pill's rounded end */
-.dock-pill {
-    pointer-events: auto;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end; /* RTL: FAB ends up on the left end */
-    gap: var(--space-2);
-    width: fit-content;
-    margin-inline: auto; /* center the pill */
-    background-color: var(--glass-header);
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
-    border: 1px solid var(--border-secondary);
-    border-radius: 999px;
-    padding: 6px;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
 }
 
 .dock-pill-btn {
@@ -4718,25 +4669,6 @@ select[data-filter]:hover {
 .dock-pill-btn svg { width: 21px; height: 21px; }
 .dock-pill-btn.danger { color: var(--text-primary); }
 
-.dock-fab {
-    pointer-events: auto;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 56px;
-    height: 56px;
-    margin-right: auto; /* RTL: park the FAB on the left edge */
-    background-color: var(--text-primary);
-    color: var(--bg-primary);
-    border: none;
-    border-radius: 999px;
-    cursor: pointer;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
-    transition: transform var(--transition-fast);
-    -webkit-tap-highlight-color: transparent;
-}
-.dock-fab:active { transform: scale(0.94); }
-.dock-fab svg { width: 24px; height: 24px; }
 .dock-fab .dock-fab-icon-close { display: none; }
 
 /* Open state: FAB flips to an X, sheet slides up, backdrop dims */
@@ -4760,7 +4692,10 @@ select[data-filter]:hover {
 .dock-sheet {
     pointer-events: auto;
     position: fixed;
-    bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px) + 84px); /* sits right above the pill dock */
+    bottom: calc(var(--nav-height) + 8px);
+    max-height: calc(100dvh - var(--nav-height) - 20px);
+    overflow: auto;
+    overscroll-behavior: contain;
     left: var(--space-3);
     right: var(--space-3);
     background-color: var(--glass-header);
@@ -4770,10 +4705,7 @@ select[data-filter]:hover {
     border-radius: var(--radius-lg);
     padding: var(--space-3);
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
-    /* Expand from the dock pill: collapsed state hugs the pill's spot.
-       Exit: shrink back fast with ease-out + staggered button fade resets. */
-    transform-origin: 50% 100%;
-    transform: scale(0.2) translateY(30px);
+    transform: translateY(18px);
     opacity: 0;
     visibility: hidden;
     transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1),
@@ -4781,32 +4713,12 @@ select[data-filter]:hover {
                 visibility 0s linear 200ms;
 }
 .mobile-action-bar.open .dock-sheet {
-    transform: scale(1) translateY(0);
+    transform: translateY(0);
     opacity: 1;
     visibility: visible;
     transition: transform var(--transition-slow) var(--ease-drawer),
                 opacity var(--transition-base) ease-out;
 }
-
-/* Grid buttons cascade in as the sheet expands; on close they reset instantly
-   (delays only apply while open — exit must not stagger) */
-.dock-sheet .bar-btn {
-    opacity: 0;
-    transform: translateY(10px) scale(0.9);
-    transition: transform var(--transition-base) var(--ease-drawer),
-                opacity var(--transition-base) ease-out;
-}
-.mobile-action-bar.open .dock-sheet .bar-btn {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-}
-.mobile-action-bar.open .dock-sheet .bar-btn:nth-child(1) { transition-delay: 60ms; }
-.mobile-action-bar.open .dock-sheet .bar-btn:nth-child(2) { transition-delay: 100ms; }
-.mobile-action-bar.open .dock-sheet .bar-btn:nth-child(3) { transition-delay: 140ms; }
-.mobile-action-bar.open .dock-sheet .bar-btn:nth-child(4) { transition-delay: 180ms; }
-.mobile-action-bar.open .dock-sheet .bar-btn:nth-child(5) { transition-delay: 220ms; }
-.mobile-action-bar.open .dock-sheet .bar-btn:nth-child(6) { transition-delay: 260ms; }
-.mobile-action-bar.open .dock-sheet .bar-btn:nth-child(7) { transition-delay: 300ms; }
 
 .dock-sheet-handle {
     width: 42px;
@@ -4839,7 +4751,7 @@ select[data-filter]:hover {
 }
 .dock-sheet .bar-btn:active { background-color: var(--bg-hover); }
 
-@media (max-width: 767px) {
+@media (max-width: 1023px) {
     .mobile-action-bar { display: block; }
 }
 
@@ -5691,38 +5603,40 @@ select[data-filter]:hover {
    picker page below the table in the schedule view. */
 .courses-page[hidden] { display: none !important; }
 
-/* ── Mobile dock view switch ── the directional push is driven by GSAP
-   (motion.js `viewPush`): both pages get pinned inline (position fixed)
-   for the transition, so no CSS animation classes are needed here. */
-
-/* ── Header view dock: segmented schedule/courses switcher ── */
+/* Mobile navigation */
 .view-dock { display: none; }
 
 @media (max-width: 1023px) {
     .view-dock {
         display: flex;
-        order: 1;
-        position: relative; /* anchor for the sliding selection pill */
-        width: 100%;
+        position: relative;
+        align-items: stretch;
+        width: min(336px, calc(100% - 28px));
+        height: var(--dock-height);
+        margin-inline: auto;
         gap: 4px;
-        padding: 4px;
-        background-color: var(--bg-tertiary);
-        border: 1px solid var(--border-primary);
-        border-radius: var(--radius-md);
-        margin-bottom: 6px;
+        padding: 6px;
+        border-radius: 999px;
+        border: 1px solid var(--border-secondary);
+        background: var(--glass-header);
+        -webkit-backdrop-filter: blur(16px);
+        backdrop-filter: blur(16px);
+        box-shadow: 0 6px 24px rgba(0, 0, 0, .34), 0 2px 6px rgba(0, 0, 0, .12);
+        pointer-events: auto;
     }
+    .light-mode .view-dock { box-shadow: 0 6px 24px rgba(0, 0, 0, .14); }
 
     /* Sliding selection indicator: the "selected box" moves between tabs
        (position tweened by motion.js dockPill — no CSS transition). */
     .view-dock-indicator {
         position: absolute;
-        top: 4px;
-        bottom: 4px;
+        top: 6px;
+        bottom: 6px;
         left: 0;
         width: 0;
-        background-color: var(--tint);
+        background-color: var(--tint-strong);
         box-shadow: inset 0 0 0 1px var(--border-secondary);
-        border-radius: calc(var(--radius-md) - 3px);
+        border-radius: 999px;
         will-change: transform, width;
         pointer-events: none;
     }
@@ -5734,10 +5648,11 @@ select[data-filter]:hover {
         display: flex;
         align-items: center;
         justify-content: center;
-        gap: 7px;
-        padding: 9px 8px;
+        flex-direction: column;
+        gap: 2px;
+        padding: 0;
         font-family: inherit;
-        font-size: 12.5px;
+        font-size: 12px;
         font-weight: var(--font-semibold);
         color: var(--text-secondary);
         background: transparent;
@@ -5747,7 +5662,17 @@ select[data-filter]:hover {
         transition: color var(--interactive-dur) var(--ease-interactive);
     }
 
-    .view-dock-btn svg { width: 16px; height: 16px; }
+    .view-dock-btn svg { width: 20px; height: 20px; }
+    .view-dock-btn.dock-fab {
+        flex: 0 0 56px;
+        border-radius: 50%;
+        background: var(--text-primary);
+        color: var(--bg-primary);
+        font-size: 10px;
+        gap: 0;
+        transition: transform 140ms var(--ease-out-ui);
+    }
+    .dock-fab:active { transform: scale(.94); }
 
     /* The background box itself is the sliding indicator — the active
        button only recolors its content. */
@@ -5756,12 +5681,15 @@ select[data-filter]:hover {
     }
 
     .view-dock-badge {
+        position: absolute;
+        top: 3px;
+        right: calc(50% + 12px);
+        padding: 0 5px;
         min-width: 18px;
-        padding: 1px 6px;
         font-size: 10.5px;
         font-weight: 700;
-        color: var(--success-contrast, #052e12);
-        background-color: var(--success);
+        color: var(--bg-primary);
+        background: var(--text-primary);
         border-radius: 999px;
     }
 
@@ -5782,10 +5710,6 @@ select[data-filter]:hover {
         overflow: hidden; /* the results list scrolls inside, not the document */
     }
 
-    /* The document lock for the courses view / push transition lives in
-       the earlier mobile block; the schedule view scrolls the document
-       naturally now (footer scrolls with content, dock stays fixed). */
-
     /* The courses view is a full-screen workspace — the footer stays on
        the schedule view only. */
     body.view-courses .app-footer { display: none; }
@@ -5800,22 +5724,6 @@ select[data-filter]:hover {
         padding-top: 0;
         padding-bottom: 0;
         gap: 0;
-        overflow: hidden;
-    }
-
-    /* FIX: stats-bar smear during the tab push.
-       The schedule view scrolls naturally (header is sticky), so its
-       flex chain is height-unbounded. While GSAP pins the section as a
-       fixed overlay it still participates in that unbounded column →
-       the section grows and the static stats bar is stretched over the
-       whole table. While the push is running, bind the view to the
-       viewport exactly like the courses view, then release onDone. */
-    body:not(.view-courses) .main-container { min-height: 0; }
-    .schedule-section .header-stats { flex: none; }
-    body.view-pushing { height: 100dvh; min-height: 0; overflow: hidden; }
-    body.view-pushing .main-container {
-        height: 100%;
-        min-height: 0;
         overflow: hidden;
     }
 
@@ -5886,25 +5794,8 @@ select[data-filter]:hover {
         overflow-y: auto;
         -webkit-overflow-scrolling: touch;
         overscroll-behavior: contain;
-        padding-bottom: 96px; /* floating pill clearance */
+        padding: 0 0 10px;
     }
-
-    /* ── Stats bar: full-width above the table ── */
-    .schedule-section .header-stats {
-        order: -1; /* keep the stats bar ABOVE the table (old order:3 pushed it below) */
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 6px;
-        margin: 0 0 8px; /* same width as the schedule container below */
-        padding: 9px 12px;
-        background-color: var(--bg-tertiary);
-        border: 1px solid var(--border-primary);
-        border-radius: var(--radius-md);
-    }
-
-    .schedule-section .header-stats .summary-label { font-size: 11px; }
-    .schedule-section .header-stats .summary-value { font-size: 13px; min-width: 20px; }
 
     /* ── Custom-data flag: small warning icon next to the fit button ── */
     .custom-data-flag {
@@ -6048,4 +5939,264 @@ select[data-filter]:hover {
     }
 
     .sheet-footer .btn-danger svg { width: 14px; height: 14px; }
+}
+
+/* Catalogue paging and phone-only controls */
+.catalogue-more {
+    width: 100%;
+    padding: 12px;
+    color: var(--text-secondary);
+    background: transparent;
+    border: 1px solid var(--border-secondary);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+}
+
+.header-actions .dock-pill-btn, .mobile-layout, .agenda { display: none; }
+.panel-search-input:not(:placeholder-shown) ~ .panel-search-clear,
+.search-input:not(:placeholder-shown) ~ .search-clear {
+    opacity: 1;
+    visibility: visible;
+}
+
+@media screen and (max-width: 1023px) {
+    :root {
+        --dock-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+        --dock-height: 70px;
+        --nav-height: calc(var(--dock-height) + var(--dock-bottom));
+    }
+    html { scroll-behavior: auto; }
+    button { touch-action: manipulation; }
+    .boot .workspace > *, .boot .app-header, .boot .app-footer {
+        animation: none;
+        opacity: 1;
+    }
+    .app-header {
+        background: var(--bg-primary);
+        border: 0;
+        box-shadow: none;
+        backdrop-filter: none;
+    }
+    .header-content { gap: 4px; padding: 6px 14px 8px; }
+    .logo-section { gap: 8px; }
+    .logo-icon { width: 34px; height: 34px; }
+    .logo-icon svg { width: 19px; height: 19px; }
+    .app-title { font-size: 17px; }
+    .header-actions { gap: 0; }
+    .header-actions .dock-pill-btn { display: flex; }
+    .header-actions .theme-toggle { background: transparent; border: 0; }
+    .header-actions .data-update { display: none; }
+    .header-stats {
+        justify-content: space-between;
+        margin: 0;
+        padding: 7px 10px;
+        gap: 4px;
+        background: var(--bg-secondary);
+    }
+    .summary-item { gap: 4px; }
+    .header-stats .summary-label { font-size: 11.5px; color: var(--text-secondary); }
+    .header-stats .summary-value { padding: 0; background: none; min-width: 0; }
+    .header-stats .cost-value { font-size: 12px; }
+    .main-container { padding: 4px 14px 12px; gap: 0; }
+    .app-footer { margin-bottom: calc(var(--nav-height) + 10px); }
+    .dock-sheet { background-color: var(--bg-secondary); backdrop-filter: none; max-width: 480px; margin-inline: auto; }
+    body:has(.modal-overlay.active) .toast:not(.error):not(.warning) { visibility: hidden; }
+    .dock-sheet .bar-btn {
+        background: var(--bg-tertiary);
+        min-height: 72px;
+        gap: 7px;
+        font-size: 12px;
+        color: var(--text-primary);
+    }
+    .dock-sheet .danger { color: var(--danger); grid-column: 1 / -1; min-height: 44px; flex-direction: row; }
+    .toast-container { bottom: calc(var(--nav-height) + 8px); gap: 5px; }
+    .toast { padding: 10px 12px; pointer-events: none; }
+    .toast-message { font-size: 13px; }
+    .toast-container .toast:nth-last-child(n+3):not(.warning):not(.error) { display: none; }
+
+    /* Weekly timetable, fullscreen and day-by-day agenda share one toolbar. */
+    .schedule-container:not(.fit-mode):has(.schedule-tabs-menu.open) { overflow: visible; }
+    .schedule-container .schedule-header { border-radius: 13px 13px 0 0; padding: 7px; gap: 4px; flex-wrap: wrap; }
+    .schedule-header .schedule-tabs-dropdown { flex: 1 1 0; overflow: visible; }
+    .schedule-tabs-trigger { min-height: 44px; gap: 5px; padding: 7px 10px; }
+    .schedule-tabs-menu { max-height: 50dvh; overflow-y: auto; }
+    .schedule-tabs-menu[hidden] { display: none; }
+    .schedule-tabs-menu .schedule-tabs-option, .schedule-tabs-add-row { min-height: 46px; }
+    .schedule-tabs-row-actions button { min-width: 38px; min-height: 38px; }
+    .schedule-container .mobile-layout, .schedule-container .fit-table-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 9px;
+        gap: 5px;
+        min-height: 44px;
+        border: 0;
+        background: transparent;
+        color: var(--text-primary);
+        font-size: 13px;
+        font-weight: 500;
+    }
+    .schedule-container .mobile-layout svg, .fit-table-btn svg { width: 17px; height: 17px; }
+    .mobile-layout:disabled { display: none !important; }
+    .schedule-container .fit-table-btn { border-inline-start: 1px solid var(--border-primary); border-radius: 0; }
+    .schedule-container .overlay-legend { order: 2; flex: 1 0 100%; }
+    .schedule-container.fit-mode { z-index: 250; border-radius: 0; }
+    .fit-mode .schedule-header > :not(.fit-close-btn):not(.units-flag) { display: none; }
+    .schedule-container:not(.show-grid):not(.fit-mode) > .table-region { display: none; }
+    .schedule-container:not(.show-grid):not(.fit-mode) > .agenda { display: block; }
+    .agenda { padding: 12px; }
+    .agenda-empty:not([hidden]) {
+        min-height: clamp(265px, 100dvh - 390px, 510px);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        gap: 8px;
+        padding: 24px 4px;
+    }
+    .agenda-art { width: clamp(115px, 21vh, 190px); margin-bottom: 16px; }
+    .agenda-empty h2 { font-size: 20px; }
+    .agenda-empty p { color: var(--text-secondary); font-size: 14px; max-width: 260px; line-height: 1.9; }
+    .agenda-empty .btn-primary { flex: none; margin-top: 16px; min-width: 192px; min-height: 46px; }
+    .agenda-days { position: relative; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+    .agenda-days button, #quickAvailable {
+        display: inline-flex;
+        align-items: center;
+        flex-shrink: 0;
+        padding: 0 12px;
+        gap: 6px;
+        min-height: 44px;
+        border-radius: 10px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-secondary);
+        background: var(--bg-tertiary);
+        border: 1px solid var(--border-primary);
+        transition: background-color 140ms, color 140ms;
+    }
+    .agenda-days span { font-size: 11px; opacity: .78; }
+    .agenda-days button[aria-pressed=true], #quickAvailable[aria-pressed=true] {
+        background: var(--tab-active-bg);
+        color: var(--tab-active-fg);
+    }
+    .agenda h3 {
+        display: flex;
+        align-items: center;
+        font-size: 14px;
+        gap: 10px;
+        margin: 18px 0 8px;
+    }
+    .agenda h3::after { content: ""; flex: 1; height: 1px; background: var(--border-primary); }
+    .agenda-session {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        text-align: start;
+        gap: 12px;
+        margin-top: 7px;
+        padding: 12px;
+        border: 1px solid var(--border-primary);
+        border-inline-start: 3px solid var(--course-accent);
+        border-radius: 11px;
+        background: var(--bg-tertiary);
+        color: var(--text-secondary);
+        font-size: 12px;
+        transition: transform 100ms;
+    }
+    .agenda-session:active { transform: scale(.98); }
+    .agenda-time { white-space: pre; text-align: center; font-size: 13px; font-weight: 600; line-height: 1.9; color: var(--text-primary); }
+    .agenda-session strong { display: block; font-size: 15px; margin-bottom: 4px; color: var(--text-primary); }
+    .agenda-session span:last-child { margin-inline-start: auto; white-space: nowrap; }
+
+    /* Leave a separate scroll area for results, clear of the navigation. */
+    body.view-courses > .main-container { padding-bottom: 0; }
+    .courses-page .results-list {
+        padding-bottom: calc(var(--nav-height) + 12px);
+        scroll-padding-bottom: calc(var(--nav-height) + 12px);
+        mask-image: linear-gradient(to bottom, #000 calc(100% - var(--nav-height)), transparent 100%);
+    }
+    body.view-courses .workspace { display: none; }
+    .courses-page-bar { padding: 4px 0; }
+    .courses-page-bar .search-input { height: 48px; font-size: 16px; padding-block: 8px; }
+    .courses-page-bar .search-clear { width: 36px; height: 36px; }
+    .courses-page .search-results { background: none; }
+    .results-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: none;
+        border: none;
+        padding: 4px 0 8px;
+    }
+    #quickAvailable { font-size: 12px; min-height: 40px; background: transparent; }
+    #quickAvailable::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
+    .course-result { padding: 12px; background: var(--bg-secondary); margin-bottom: 10px; }
+    .course-result-header { margin-bottom: 5px; }
+    .course-result-name { font-size: 16px; }
+    .course-result-schedule, .course-result-meta { gap: 4px 10px; margin-bottom: 8px; }
+    .course-result-meta span { font-size: 12px; }
+    .course-result-schedule { gap: 4px; }
+    .course-result .btn-add-course, .course-result .btn-swap-group { min-height: 44px; }
+    .course-result.selected-card { box-shadow: none; }
+    .course-result.disabled { opacity: .75; }
+    .modal-content .modal-close { width: 42px; height: 42px; }
+    .freshness-body .freshness-hint, .freshness-body .freshness-icon { display: none; }
+    .freshness-body .conflict-message { font-size: 14px; }
+    .freshness-footer { flex-direction: row; }
+    .freshness-footer button { font-size: 13px; flex: 1; padding-inline: 4px; }
+    .modal-content select, .modal-content input[type=text] { font-size: 16px; }
+}
+
+@media screen and (max-width: 359px) {
+    .header-content { padding-inline: 8px; }
+    .app-title { font-size: 15px; }
+    .main-container { padding-inline: 8px; }
+    .header-stats { padding-inline: 5px; }
+    .header-stats .summary-label { font-size: 10px; }
+    .schedule-container .fit-table-text { display: none; }
+    .schedule-container .fit-table-btn { min-width: 44px; }
+}
+
+#courseModal button[hidden], .mobile-limit { display: none; }
+.cost-summary-item { border: none; background: none; cursor: pointer; }
+#icsWeekField:not([hidden]) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 14px;
+    font-size: 14px;
+}
+#icsFirstWeek {
+    padding: 8px;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-primary);
+    border-radius: 8px;
+    color: var(--text-primary);
+}
+@media screen and (max-width: 1023px) {
+    .header-stats .summary-limit, .empty-plan .mobile-layout, .empty-plan .fit-table-btn { display: none; }
+    .header-stats .mobile-limit { display: inline; color: var(--text-secondary); font-size: 12px; }
+    .header-stats .cost-summary-item .cost-value { padding: 5px; font-size: 12px; }
+    .header-stats .summary-value.over-limit { color: var(--danger); }
+    .fit-mode .schedule-table { table-layout: fixed; }
+    .fit-mode .table-wrapper { padding: 3px; }
+    .fit-mode .schedule-table .hour-col-header { width: 46px; min-width: 0; white-space: normal; }
+    .fit-mode .schedule-table .day-col-header { min-width: 0; }
+    .fit-mode .schedule-table th, .fit-mode .schedule-table td { padding-inline: 1px; }
+    .fit-mode .schedule-table th.hour-label { font-size: 11px; padding-inline: 1px; }
+    .fit-mode .course-block-flow { padding: 2px; gap: 1px; width: calc(100% - 3px); }
+    .fit-mode .course-block-flow + .course-block-flow { margin-top: 0; }
+    .fit-mode .course-block-flow .course-block-parity { position: static; }
+    .fit-mode .course-block-flow .course-block-name {
+        font-size: clamp(9px, 2.6vw, 13px);
+        padding: 0;
+        overflow: hidden;
+        min-height: 1.35em;
+    }
+    .fit-mode .course-block-time { font-size: clamp(7px, 1.9vw, 11px); }
+    .fit-mode .course-block-group { padding: 0 2px; }
+    .fit-mode .course-block-flow:has(+ .course-block-flow) .course-block-group,
+    .fit-mode .course-block-flow + .course-block-flow .course-block-group { display: none; }
 }

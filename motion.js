@@ -22,7 +22,7 @@
         window.gsap.defaults({ overwrite: 'auto' });
     }
 
-    var Motion = {};
+    var Motion = { canAnimate: can };
 
     /** Springy pop for freshly added schedule blocks (+ optional stagger) */
     Motion.blocksIn = function (els) {
@@ -69,13 +69,15 @@
     /** Tween a summary counter; returns false when it will NOT animate
      *  (no GSAP / reduced motion / same value) so callers can instant-set. */
     Motion.countTo = function (el, from, to, fmt) {
+        if (el && el.countTween) el.countTween.kill();
         if (!can() || !el || from === to) return false;
         var obj = { v: from };
-        window.gsap.to(obj, {
+        el.countTween = window.gsap.to(obj, {
             v: to,
-            duration: 0.35,
+            duration: 0.22,
             ease: 'power2.out',
-            onUpdate: function () { el.textContent = fmt(Math.round(obj.v)); }
+            onUpdate: function () { el.textContent = fmt(Math.round(obj.v)); },
+            onComplete: function () { el.textContent = fmt(to); el.countTween = null; }
         });
         return true;
     };
@@ -109,87 +111,6 @@
             { opacity: 1, y: 0, duration: 0.28, ease: 'power2.out', clearProps: 'transform,opacity' });
     };
 
-    /* ── View push (mobile tab switch) ─────────────────────────────
-       Seamless directional push: the outgoing page is pinned pixel-exact
-       where it currently is, the scroll resets BEHIND it, the incoming
-       page is pinned at its final spot and enters from the off-screen
-       side. Only transforms animate → zero layout jump.
-       dir 'fwd'  : schedule exits LEFT,  courses enters from RIGHT
-       dir 'back' : the exact reverse.
-       `opts.midway` runs after the outgoing page is pinned, so the caller
-       can relayout safely while the screen is visually frozen.
-       Only transforms animate → zero layout jump.
-       Returns true when the push plays, false → caller instant-swaps. */
-    Motion.viewPush = function (opts) {
-        if (!can() || !opts || !opts.outgoing || !opts.incoming) return false;
-        var out = opts.outgoing, inc = opts.incoming;
-        if (out === inc) return false;
-        var fwd = opts.dir !== 'back';
-        var vw = window.innerWidth;
-
-        // 1) Pin the outgoing page exactly where the user sees it right now
-        //    (BEFORE any relayout — this is what kills the "jump" feel)
-        var r = out.getBoundingClientRect();
-        window.gsap.set(out, {
-            position: 'fixed', top: r.top, left: r.left,
-            width: r.width, height: r.height, margin: 0,
-            zIndex: 40, overflow: 'hidden'
-        });
-
-        // 2) Caller may now safely relayout (unhide incoming, body class…)
-        //    — the pinned overlay keeps the screen visually frozen.
-        if (opts.midway) opts.midway();
-
-        // 3) Reset scroll behind the pinned overlay (invisible to the user)
-        window.scrollTo(0, 0);
-
-        // 4) Pin the incoming page at its final flow position (scroll is 0)
-        var r2 = inc.getBoundingClientRect();
-        window.gsap.set(inc, {
-            position: 'fixed', top: r2.top, left: r2.left,
-            width: r2.width, height: r2.height, margin: 0,
-            zIndex: 41, overflow: 'hidden',
-            x: fwd ? vw : -vw
-        });
-
-        var tl = window.gsap.timeline({
-            onComplete: function () {
-                Motion.viewPushClear(out, inc);
-                if (opts.onDone) opts.onDone();
-            }
-        });
-        // Smooth, clean push: a matched-velocity slide with a slow-in/slow-out
-        // curve, plus a whisper of opacity so the swap never reads as a hard
-        // cut. The two pages move as one connected surface.
-        var D = 0.44;
-        var E = 'power2.inOut';
-        tl.set(inc, { opacity: 0 });
-        tl.to(out, { x: fwd ? -vw : vw, opacity: 0.5, duration: D, ease: E }, 0);
-        tl.to(inc, { x: 0, opacity: 1, duration: D, ease: E }, 0);
-        tl.to(out, { opacity: 0, duration: 0.18, ease: 'power1.in' }, D - 0.18);
-        Motion._viewPushTl = tl;
-        Motion._viewPushEls = [out, inc];
-        return true;
-    };
-
-    /** Strip every inline style the push applied (caller then hides the
-     *  outgoing page with its normal mechanism). */
-    Motion.viewPushClear = function (a, b) {
-        [a, b].forEach(function (el) {
-            if (!el) return;
-            window.gsap.set(el, { clearProps: 'all' });
-        });
-        Motion._viewPushTl = null;
-        Motion._viewPushEls = null;
-    };
-
-    /** Kill a running push (fast double-switch): freeze nothing, just
-     *  hand control back to the caller's normal show/hide logic. */
-    Motion.viewPushCancel = function () {
-        if (Motion._viewPushTl) Motion._viewPushTl.kill();
-        if (Motion._viewPushEls) Motion.viewPushClear(Motion._viewPushEls[0], Motion._viewPushEls[1]);
-    };
-
     /** Move the dock's selection pill. Instant → set, else tween with the
      *  same easing family as the page push. */
     Motion.dockPill = function (el, x, w, instant) {
@@ -198,7 +119,7 @@
         if (instant) {
             window.gsap.set(el, { x: x, width: w });
         } else {
-            window.gsap.to(el, { x: x, width: w, duration: 0.34, ease: 'power2.inOut', overwrite: 'auto' });
+            window.gsap.to(el, { x: x, width: w, duration: 0.19, ease: 'power2.out', overwrite: 'auto' });
         }
     };
 

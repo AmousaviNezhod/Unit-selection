@@ -19,12 +19,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 
-    <!-- Libraries -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-
     <!-- Styles -->
-    <link rel="stylesheet" href="style.css?v=20260925">
+    <link rel="stylesheet" href="style.css?v=20261002">
     <link rel="stylesheet" href="combo.css?v=20260924">
     <link rel="stylesheet" href="io.css?v=20260924">
     <link rel="stylesheet" href="validations.css?v=20260924">
@@ -50,28 +46,39 @@
             </div>
 
 
-            <nav class="view-dock" id="viewDock" aria-label="بخش‌های برنامه">
-                <span class="view-dock-indicator" id="viewDockIndicator" aria-hidden="true"></span>
-                <button type="button" class="view-dock-btn active" id="viewBtnSchedule" aria-pressed="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-                        <line x1="16" y1="2" x2="16" y2="6"></line>
-                        <line x1="8" y1="2" x2="8" y2="6"></line>
-                        <line x1="3" y1="10" x2="21" y2="10"></line>
-                    </svg>
-                    <span>جدول</span>
+            <div class="header-stats" id="headerStats" aria-label="خلاصه انتخاب">
+                <div class="summary-item">
+                    <span class="summary-label">درس:</span>
+                    <span class="summary-value" id="selectedCount">۰</span>
+                </div>
+                <div class="summary-item">
+                    <span class="summary-label">واحد:</span>
+                    <span class="summary-value" id="totalUnits">۰</span>
+                    <span class="mobile-limit" id="mobileLimit">از ۲۰</span>
+                </div>
+                <div class="summary-item summary-limit">
+                    <span class="summary-label">حد مجاز:</span>
+                    <span class="summary-value" id="limitUnits">۲۰</span>
+                </div>
+                <button type="button" class="summary-item cost-summary-item" id="costSummaryItem" aria-label="جزئیات هزینه دروس">
+                    <span class="summary-label">هزینه:</span>
+                    <span class="summary-value cost-value" id="totalCost">—</span>
                 </button>
-                <button type="button" class="view-dock-btn" id="viewBtnCourses" aria-pressed="false">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
-                        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
-                    </svg>
-                    <span>انتخاب درس</span>
-                    <span class="view-dock-badge hidden" id="viewDockBadge">۰</span>
-                </button>
-            </nav>
-
+            </div>
             <div class="header-actions">
+                <button type="button" class="bar-btn dock-pill-btn" id="btnUndoM" aria-label="برگشت" title="برگشت" disabled>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M3 7v6h6"></path>
+                        <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path>
+                    </svg>
+                </button>
+                <button type="button" class="bar-btn dock-pill-btn" id="btnRedoM" aria-label="انجام مجدد" title="انجام مجدد" disabled>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 7v6h-6"></path>
+                        <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"></path>
+                    </svg>
+                </button>
+
                 <div class="data-update" id="dataUpdate" title="آخرین به‌روزرسانی دیتای دروس">
                     <span class="update-dot"></span>
                     <span class="data-update-label">آخرین به‌روزرسانی دیتا:</span>
@@ -227,7 +234,7 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>
                     </svg>
-                    <span>تنظیمات ولیدیشن</span>
+                    <span>قوانین انتخاب</span>
                 </button>
 
                 <button class="control-btn danger" id="btnReset">
@@ -363,24 +370,6 @@
 
             <!-- Schedule -->
             <section class="schedule-section">
-                <div class="header-stats" id="headerStats" aria-label="خلاصه انتخاب">
-                    <div class="summary-item">
-                        <span class="summary-label">درس:</span>
-                        <span class="summary-value" id="selectedCount">۰</span>
-                    </div>
-                    <div class="summary-item">
-                        <span class="summary-label">واحد:</span>
-                        <span class="summary-value" id="totalUnits">۰</span>
-                    </div>
-                    <div class="summary-item summary-limit">
-                        <span class="summary-label">حد مجاز:</span>
-                        <span class="summary-value" id="limitUnits">۲۰</span>
-                    </div>
-                    <div class="summary-item cost-summary-item" id="costSummaryItem">
-                        <span class="summary-label">هزینه:</span>
-                        <span class="summary-value cost-value" id="totalCost">—</span>
-                    </div>
-                </div>
                 <div class="schedule-container" id="scheduleContainer">
                     <div class="schedule-header">
                         <div class="schedule-tabs" id="scheduleTabs"><!-- Filled by JS --></div>
@@ -414,17 +403,41 @@
                                 <line x1="12" y1="17" x2="12.01" y2="17"></line>
                             </svg>
                         </button>
-                        <button class="fit-table-btn" id="btnFitTable" title="نمایش کل جدول در صفحه" aria-pressed="false">
+                        <button type="button" class="mobile-layout" id="toggleLayout" aria-pressed="false" aria-label="نمای جدولی">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                                <rect x="3" y="4" width="18" height="16" rx="2"/>
+                                <path d="M3 10h18M3 15h18M10 4v16"/>
+                            </svg>
+                            <span>جدول</span>
+                        </button>
+                        <button class="fit-table-btn" id="btnFitTable" aria-label="نمایش کل جدول در صفحه" title="نمایش کل جدول در صفحه" aria-pressed="false">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <polyline points="3 9 3 3 9 3"></polyline>
                                 <polyline points="15 3 21 3 21 9"></polyline>
                                 <polyline points="21 15 21 21 15 21"></polyline>
                                 <polyline points="9 21 3 21 3 15"></polyline>
                             </svg>
-                            <span class="fit-table-text">کل جدول</span>
+                            <span class="fit-table-text">تمام‌صفحه</span>
                         </button>
                     </div>
 
+                    <div id="agenda" class="agenda">
+                        <div id="agendaEmpty" class="agenda-empty">
+                            <svg class="agenda-art" viewBox="0 0 180 130" fill="none" aria-hidden="true">
+                                <rect x="19" y="14" width="142" height="106" rx="15" fill="var(--bg-tertiary)" stroke="var(--border-secondary)"/>
+                                <path d="M19 39h142M19 66h142M19 93h142M54 39v81M90 39v81M126 39v81" stroke="var(--border-primary)"/>
+                                <path d="M49 8v13M131 8v13" stroke="var(--text-primary)" stroke-width="5" stroke-linecap="round"/>
+                                <rect x="96" y="46" width="59" height="14" rx="5" fill="#5b8def"/>
+                                <rect x="61" y="73" width="59" height="14" rx="5" fill="#40c4aa"/>
+                                <rect x="25" y="100" width="23" height="14" rx="5" fill="#f5a623"/>
+                            </svg>
+                            <h2>برنامه‌ات را بچین</h2>
+                            <p>اولین درس را انتخاب کن تا ساعت کلاس‌ها و جمع واحدها را اینجا ببینی.</p>
+                            <button class="btn-primary" id="startPicking" type="button">+ انتخاب اولین درس</button>
+                        </div>
+                        <div class="agenda-days" id="agendaDays" role="group" aria-label="روزهای هفته"></div>
+                        <div id="agendaSessions"></div>
+                    </div>
                     <div class="table-region">
                         <div class="table-wrapper">
                             <table class="schedule-table" id="scheduleTable">
@@ -475,114 +488,6 @@
 
         </div>
 
-        <!-- ===== MOBILE FLOATING ACTION DOCK (phones only) =====
-             One FAB opens a bottom-sheet menu (slides bottom → top) holding
-             every action; the sheet items keep the desktop button IDs so all
-             listeners keep working. -->
-        <nav class="mobile-action-bar" id="mobileActionBar" aria-label="عملیات جدول">
-            <div class="dock-backdrop" id="dockBackdrop"></div>
-
-            <div class="dock-sheet" id="dockSheet" role="dialog" aria-modal="true" aria-label="منوی عملیات">
-                <div class="dock-sheet-handle"></div>
-                <div class="dock-sheet-title">عملیات</div>
-                <div class="dock-sheet-grid">
-                    <button type="button" class="bar-btn primary" id="btnAiPlanM">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M12 2a7 7 0 0 1 4 12.7V17a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-2.3A7 7 0 0 1 12 2z"></path>
-                            <line x1="9" y1="21" x2="15" y2="21"></line>
-                        </svg>
-                        <span>برنامهریزی AI</span>
-                    </button>
-                    <button type="button" class="bar-btn" id="btnViewListM">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <line x1="8" y1="6" x2="21" y2="6"></line>
-                    <line x1="8" y1="12" x2="21" y2="12"></line>
-                    <line x1="8" y1="18" x2="21" y2="18"></line>
-                    <line x1="3" y1="6" x2="3.01" y2="6"></line>
-                    <line x1="3" y1="12" x2="3.01" y2="12"></line>
-                    <line x1="3" y1="18" x2="3.01" y2="18"></line>
-                </svg>
-                <span>لیست دروس</span>
-            </button>
-            <button type="button" class="bar-btn" id="btnValidationsM">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>
-                </svg>
-                <span>تنظیمات ولیدیشن</span>
-            </button>
-            <button type="button" class="bar-btn" id="btnCustomDataM">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                    <polyline points="17 8 12 3 7 8"></polyline>
-                    <line x1="12" y1="3" x2="12" y2="15"></line>
-                </svg>
-                <span>دیتای دلخواه</span>
-            </button>
-            <button type="button" class="bar-btn" id="btnCompareM">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3H5a2 2 0 0 0-2 2v4"></path><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><rect x="2" y="2" width="7" height="7" rx="1" ry="1"></rect></svg>
-                <span>مقایسه برنامه‌ها</span>
-            </button>
-            <button type="button" class="bar-btn" id="btnOverlayM">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><rect x="7" y="12" width="10" height="6" rx="1" ry="1" stroke-dasharray="2 2"></rect></svg>
-                <span>مقایسه روی جدول</span>
-            </button>
-            <button type="button" class="bar-btn" id="btnSyncM">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
-                <span>هم‌زمانی با دوستان</span>
-            </button>
-                </div><!-- /dock-sheet-grid -->
-            </div><!-- /dock-sheet -->
-
-            <!-- Pill dock: quick actions inline + FAB as its rounded end (RTL → far left) -->
-            <div class="dock-pill">
-                <button type="button" class="bar-btn dock-pill-btn" id="btnUndoM" aria-label="برگشت" title="برگشت" disabled>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M3 7v6h6"></path>
-                        <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path>
-                    </svg>
-                </button>
-                <button type="button" class="bar-btn dock-pill-btn" id="btnRedoM" aria-label="انجام مجدد" title="انجام مجدد" disabled>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M21 7v6h-6"></path>
-                        <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"></path>
-                    </svg>
-                </button>
-                <button type="button" class="bar-btn dock-pill-btn" id="btnShareLinkM" aria-label="اشتراک لینک" title="اشتراک لینک">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <circle cx="18" cy="5" r="3"></circle>
-                        <circle cx="6" cy="12" r="3"></circle>
-                        <circle cx="18" cy="19" r="3"></circle>
-                        <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
-                        <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
-                    </svg>
-                </button>
-                <button type="button" class="bar-btn dock-pill-btn" id="btnCostM" aria-label="هزینه" title="هزینه">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <line x1="12" y1="1" x2="12" y2="23"></line>
-                        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
-                    </svg>
-                </button>
-                <button type="button" class="bar-btn dock-pill-btn danger" id="btnResetM" aria-label="ریست" title="ریست">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <polyline points="3 6 5 6 21 6"></polyline>
-                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                    </svg>
-                </button>
-
-                <button type="button" class="dock-fab" id="dockFab" aria-expanded="false" aria-controls="dockSheet" aria-label="منوی عملیات">
-                    <svg class="dock-fab-icon-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <line x1="4" y1="7" x2="20" y2="7"></line>
-                        <line x1="4" y1="12" x2="20" y2="12"></line>
-                        <line x1="4" y1="17" x2="20" y2="17"></line>
-                    </svg>
-                    <svg class="dock-fab-icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <line x1="18" y1="6" x2="6" y2="18"></line>
-                        <line x1="6" y1="6" x2="18" y2="18"></line>
-                    </svg>
-                </button>
-            </div><!-- /dock-pill -->
-        </nav>
-
     <section class="courses-page" id="coursesPage" hidden>
         <div class="courses-page-bar">
             <div class="search-input-wrapper">
@@ -594,7 +499,7 @@
                     type="text"
                     id="searchInput"
                     class="search-input"
-                    placeholder="جستجوی درس یا استاد..."
+                    aria-label="جستجوی دروس" placeholder="درس، استاد یا کد درس" enterkeyhint="search"
                     autocomplete="off"
                 >
                 <button class="search-clear" id="searchClear" aria-label="پاک کردن">
@@ -612,19 +517,130 @@
                 <span class="filter-badge hidden" data-role="badge">۰</span>
             </button>
         </div>
-        <!-- Advanced filter chips (day strip) live on the page; full filters in the modal -->
-        <div class="filter-bar" id="filterBarMobile"><!-- Filled by JS --></div>
-
         <!-- Search Results -->
         <div class="search-results" id="searchResults">
             <div class="results-header">
-                <span class="results-count" id="resultsCount"></span>
+                <span class="results-count" id="resultsCount" aria-live="polite"></span>
+                <button type="button" id="quickAvailable" aria-pressed="false">فقط ظرفیت آزاد</button>
             </div>
             <div class="results-list" id="resultsList"></div>
         </div>
     </section>
 
     </main>
+
+    <nav class="mobile-action-bar" id="mobileActionBar" aria-label="عملیات جدول">
+        <div class="dock-backdrop" id="dockBackdrop"></div>
+
+        <div class="dock-sheet" id="dockSheet" role="dialog" aria-modal="true" aria-label="منوی عملیات">
+            <div class="dock-sheet-handle"></div>
+            <div class="dock-sheet-title">عملیات</div>
+            <div class="dock-sheet-grid">
+                <button type="button" class="bar-btn primary" id="btnAiPlanM">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 2a7 7 0 0 1 4 12.7V17a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-2.3A7 7 0 0 1 12 2z"></path>
+                        <line x1="9" y1="21" x2="15" y2="21"></line>
+                    </svg>
+                    <span>برنامه‌ریزی AI</span>
+                </button>
+                <button type="button" class="bar-btn" id="btnViewListM">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="8" y1="6" x2="21" y2="6"></line>
+                <line x1="8" y1="12" x2="21" y2="12"></line>
+                <line x1="8" y1="18" x2="21" y2="18"></line>
+                <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                <line x1="3" y1="18" x2="3.01" y2="18"></line>
+            </svg>
+            <span>لیست دروس</span>
+        </button>
+        <button type="button" class="bar-btn" id="btnValidationsM">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>
+            </svg>
+            <span>قوانین انتخاب</span>
+        </button>
+        <button type="button" class="bar-btn" id="btnCustomDataM">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+            </svg>
+            <span>دیتای دلخواه</span>
+        </button>
+        <button type="button" class="bar-btn" id="btnCompareM">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3H5a2 2 0 0 0-2 2v4"></path><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><rect x="2" y="2" width="7" height="7" rx="1" ry="1"></rect></svg>
+            <span>مقایسه برنامه‌ها</span>
+        </button>
+        <button type="button" class="bar-btn" id="btnOverlayM">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><rect x="7" y="12" width="10" height="6" rx="1" ry="1" stroke-dasharray="2 2"></rect></svg>
+            <span>مقایسه روی جدول</span>
+        </button>
+        <button type="button" class="bar-btn" id="btnSyncM">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+            <span>هم‌زمانی با دوستان</span>
+        </button>
+                <button type="button" class="bar-btn" id="btnShareLinkM" aria-label="خروجی و اشتراک" title="خروجی و اشتراک">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="18" cy="5" r="3"></circle>
+                        <circle cx="6" cy="12" r="3"></circle>
+                        <circle cx="18" cy="19" r="3"></circle>
+                        <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+                        <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+                    </svg>
+                    <span>خروجی و اشتراک</span>
+                </button>
+                <button type="button" class="bar-btn" id="btnCostM" aria-label="هزینه دروس" title="هزینه دروس">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="12" y1="1" x2="12" y2="23"></line>
+                        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
+                    </svg>
+                    <span>هزینه دروس</span>
+                </button>
+                <button type="button" class="bar-btn danger" id="btnResetM" aria-label="پاک کردن برنامه" title="پاک کردن برنامه">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="3 6 5 6 21 6"></polyline>
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                    </svg>
+                    <span>پاک کردن برنامه</span>
+                </button>
+
+            </div><!-- /dock-sheet-grid -->
+        </div><!-- /dock-sheet -->
+
+        <div class="view-dock" id="viewDock" aria-label="بخش‌های برنامه">
+            <span class="view-dock-indicator" id="viewDockIndicator" aria-hidden="true"></span>
+            <button type="button" class="view-dock-btn active" id="viewBtnSchedule" aria-pressed="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                    <line x1="16" y1="2" x2="16" y2="6"></line>
+                    <line x1="8" y1="2" x2="8" y2="6"></line>
+                    <line x1="3" y1="10" x2="21" y2="10"></line>
+                </svg>
+                <span>برنامه من</span>
+                <span class="view-dock-badge hidden" id="viewDockBadge">۰</span>
+            </button>
+            <button type="button" class="view-dock-btn" id="viewBtnCourses" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+                </svg>
+                <span>انتخاب درس</span>
+            </button>
+            <button type="button" class="dock-fab view-dock-btn" id="dockFab" aria-expanded="false" aria-controls="dockSheet" aria-label="منوی عملیات">
+                <svg class="dock-fab-icon-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="4" y1="7" x2="20" y2="7"></line>
+                    <line x1="4" y1="12" x2="20" y2="12"></line>
+                    <line x1="4" y1="17" x2="20" y2="17"></line>
+                </svg>
+                <svg class="dock-fab-icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+                <span>ابزارها</span>
+            </button>
+        </div>
+    </nav>
 
     <!-- ==================== FOOTER ==================== -->
     <footer class="app-footer">
@@ -718,6 +734,7 @@
                 <!-- Content filled by JS -->
             </div>
             <div class="modal-footer">
+                <button class="btn-primary" id="btnAddFromInfo" hidden>افزودن به برنامه</button>
                 <button class="btn-danger" id="btnRemoveCourse">حذف از برنامه</button>
                 <button class="btn-secondary" id="btnCloseCourseModal">بستن</button>
             </div>
@@ -843,7 +860,7 @@
         <div class="modal-content modal-small">
             <div class="modal-header">
                 <h3 class="modal-title">قبل از انتخاب درس</h3>
-                <button class="modal-close" id="closeFreshnessModal">
+                <button class="modal-close" id="closeFreshnessModal" aria-label="بستن">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <line x1="18" y1="6" x2="6" y2="18"></line>
                         <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -858,10 +875,10 @@
                     </svg>
                 </div>
                 <p class="conflict-message">
-                    اطلاعات دروس ممکن است به‌روز نباشد. پیش از ثبت‌نام، جدول ارائه‌ی ترم را حتماً با پورتال دانشگاه تطبیق دهید.
+                    ممکن است اطلاعات دروس تغییر کرده باشد. پیش از ثبت‌نام، برنامه را با پورتال دانشگاه تطبیق دهید.
                 </p>
                 <p class="freshness-update-line">
-                    آخرین به‌روزرسانی دیتای این ابزار: <strong id="freshnessLastUpdate">—</strong>
+                    آخرین به‌روزرسانی دروس <strong id="freshnessLastUpdate">—</strong>
                 </p>
                 <label class="filter-field freshness-degree-field">
                     <span>مقطع تحصیلی شما</span>
@@ -876,8 +893,8 @@
                 </div>
             </div>
             <div class="modal-footer freshness-footer">
-                <button class="btn-primary" id="btnOpenCustomDataFreshness">وارد کردن دیتای جدید</button>
-                <button class="btn-secondary" id="btnCloseFreshness">متوجه شدم</button>
+                <button class="btn-primary" id="btnOpenCustomDataFreshness">ورود اطلاعات جدید</button>
+                <button class="btn-secondary" id="btnCloseFreshness">ادامه</button>
             </div>
         </div>
     </div>
@@ -1301,6 +1318,13 @@
                 </button>
             </div>
             <div class="modal-body">
+                <label id="icsWeekField" hidden>
+                    هفته شروع تقویم از شنبه <span id="icsStartDate"></span>
+                    <select id="icsFirstWeek">
+                        <option value="odd">هفته فرد</option>
+                        <option value="even">هفته زوج</option>
+                    </select>
+                </label>
                 <div class="exports-grid">
                     <button type="button" class="export-card" id="expPdf">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
@@ -1380,13 +1404,13 @@
     </div>
 
     <!-- Toast Notification -->
-    <div class="toast-container" id="toastContainer"></div>
+    <div class="toast-container" id="toastContainer" role="status"></div>
 
     <!-- ==================== SCRIPTS ==================== -->
     <!-- GSAP: presentation-layer motion only (never business logic) -->
     <script defer src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
-    <script defer src="motion.js?v=20260926"></script>
-    <script src="combo.js?v=20260923"></script>
-    <script src="script.js?v=20260925"></script>
+    <script defer src="motion.js?v=20261001"></script>
+    <script src="combo.js?v=20261001"></script>
+    <script src="script.js?v=20261001"></script>
 </body>
 </html>

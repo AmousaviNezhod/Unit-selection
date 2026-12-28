@@ -103,6 +103,7 @@ const state = {
     // Where each tab's courses came from: 'dataset' (default) | 'share'
     courseOrigins: {},      // { tabId: { courseId: true } }
     pendingShareInvalidIds: [], // share ids absent from BOTH datasets
+    gridDays: CONFIG.DAYS,
     currentTransposed: false, // True while the fit-mode transposed grid is rendered
     unitsWarned: false,     // To avoid repeating the >20 units toast
     degree: '',             // Selected degree level (مقطع); '' = all degrees
@@ -264,7 +265,7 @@ function isSelectable(course) {
     if (isValidationEnabled('capacity') && !isCapacityAvailable(course)) return false;
     if (course.isException) return true; // kept exception rows are always valid
     return state.customActive
-        ? state.customCourses.some(c => getCourseId(c) === getCourseId(course))
+        ? findCourseById(getCourseId(course)) === course
         : true;
 }
 
@@ -390,7 +391,6 @@ const elements = {
     guideVideoFrame: document.getElementById('guideVideoFrame'),
 
     // Advanced filters (rendered into mobile bar + desktop drawer)
-    filterBarMobile: document.getElementById('filterBarMobile'),
     filterDrawerBar: document.getElementById('filterDrawerBar'),
 
     // Mobile search modal
@@ -697,14 +697,14 @@ function getCourseId(course) {
 // O(1) lookup indexes, rebuilt only when the underlying dataset changes
 // (NOT on every call — the old linear .find() ran inside hot loops).
 let courseIndexById = new Map();     // active dataset (custom or default)
-let courseIndexKey = '';             // dataset + degree the index was built for
+let indexedCourses = null;
 
 function rebuildCourseIndex() {
-    const key = (state.customActive ? 'c' : 'd') + '|' + state.degree;
-    if (key === courseIndexKey) return; // nothing changed
-    courseIndexById = new Map();
-    getActiveCourses().forEach(c => courseIndexById.set(getCourseId(c), c));
-    courseIndexKey = key;
+    // Degree limits the catalogue only. A saved plan can span several degrees.
+    const courses = state.customActive ? state.customCourses : state.defaultCourses;
+    if (indexedCourses === courses) return;
+    courseIndexById = new Map(courses.map(c => [getCourseId(c), c]));
+    indexedCourses = courses;
 }
 
 function findCourseById(courseId) {
@@ -816,7 +816,8 @@ function formatUnits(units) {
  * Normalize Persian day names to CONFIG.DAYS spelling
  */
 function normalizeDay(raw) {
-    const day = raw.replace(/[\s\u200c]+/g, '‌'); // spaces + ZWNJ -> ZWNJ
+    const day = raw.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c]+/g, '‌'); // spaces + ZWNJ -> ZWNJ
+    if (day.includes('جمعه')) return 'جمعه';
     if (day.includes('یک')) return 'یکشنبه';
     if (day.includes('چهار')) return 'چهارشنبه';
     if (day.includes('پنج')) return 'پنجشنبه';
@@ -834,6 +835,7 @@ function normalizeDay(raw) {
 function parseSessionChunk(chunk) {
     if (!chunk) return null;
 
+    chunk = faDigitsToLatin(chunk).replace(/ي/g, 'ی').replace(/ك/g, 'ک');
     const dayMatch = chunk.match(/(?:سه|یک|چهار|پنج|دو)?\s*[‌\s]?\s*شنبه|جمعه/);
     if (!dayMatch) return null;
 
@@ -1182,7 +1184,7 @@ const WEEK_STRIP_HTML = () =>
  * availability) + collapsible detail area for time/professor/units inputs.
  */
 function buildFilterBarHtml() {
-    const dayChips = CONFIG.DAYS.map(d =>
+    const dayChips = catalogueDays().map(d =>
         `<button type="button" class="filter-chip" data-filter="day" data-value="${d}">${d}</button>`
     ).join('');
 
@@ -1316,7 +1318,7 @@ function syncFilterBar(bar) {
 }
 
 function syncFilterBars() {
-    syncFilterBar(elements.filterBarMobile);
+    document.getElementById('quickAvailable').setAttribute('aria-pressed', String(state.filters.onlyAvailable));
     syncFilterBar(elements.filterDrawerBar);
     syncFilterBar(elements.filterBarSheet);
 
@@ -1329,12 +1331,6 @@ function syncFilterBars() {
             btnBadge.classList.toggle('hidden', n === 0);
         }
     }
-    // Header dock badge: selected course count on the courses tab
-    if (elements.viewDockBadge) {
-        elements.viewDockBadge.textContent = toPersianNumber(state.selectedCourses.length);
-        elements.viewDockBadge.classList.toggle('hidden', state.selectedCourses.length === 0);
-    }
-
     // Header badge on the panel filter button
     if (elements.panelFilterBadge) {
         const n = countActiveFilters();
@@ -1345,7 +1341,7 @@ function syncFilterBars() {
 
 /** Drawer variant of the filter UI: details always expanded, no toggle chip */
 function buildFilterDrawerHtml() {
-    const dayChips = CONFIG.DAYS.map(d =>
+    const dayChips = catalogueDays().map(d =>
         `<button type="button" class="filter-chip" data-filter="day" data-value="${d}">${d}</button>`
     ).join('');
 
@@ -1366,11 +1362,15 @@ function buildFilterDrawerHtml() {
 }
 
 /** Rebuild both filter bars (used on init and when the dataset changes) */
+function catalogueDays() {
+    const courses = state.customActive ? state.customCourses : state.defaultCourses;
+    return courses.some(course => course.schedule.some(s => s.day === 'جمعه'))
+        ? [...CONFIG.DAYS, 'جمعه'] : CONFIG.DAYS;
+}
+
 function rebuildFilterBars() {
-    elements.filterBarMobile.innerHTML = buildFilterBarHtml();
     elements.filterDrawerBar.innerHTML = buildFilterDrawerHtml();
     elements.filterBarSheet.innerHTML = buildFilterBarHtml();
-    bindFilterBar(elements.filterBarMobile);
     bindFilterBar(elements.filterDrawerBar);
     bindFilterBar(elements.filterBarSheet);
     syncFilterBars();
@@ -1402,12 +1402,15 @@ function clearAllFilters() {
 }
 
 function bindFilterBar(bar) {
-    if (!bar) return;
+    // Rebuilding the fields keeps the container and its delegated listeners.
+    if (!bar || bar.dataset.bound) return;
+    bar.dataset.bound = '1';
 
     bar.addEventListener('click', e => {
         const btn = e.target.closest('[data-filter], [data-time-mode]');
         if (!btn) return;
         const kind = btn.dataset.filter;
+        if (btn.matches('input, select')) return;
 
         if (kind === 'toggle') {
             bar.querySelector('[data-role="details"]').classList.toggle('open');
@@ -1503,9 +1506,11 @@ function bindFilterBar(bar) {
             // "3plus" = 3 units or more, otherwise an exact count
             state.filters.units = raw === '3plus' ? '3plus' : num;
         }
+        else if (kind === 'professor') state.filters.professor = el.value;
         else if (kind === 'degree') {
             // Same data source as the freshness-modal select — keep both in sync
             state.degree = raw;
+            state.filters.professor = '';
             invalidateCourseIndex();
             saveDegree(state.degree);
             elements.degreeSelect.value = state.degree;
@@ -1569,23 +1574,10 @@ function bindFilterBar(bar) {
         if (!el) return;
         const kind = el.dataset.filter;
 
-        if (kind === 'professor') {
-            // Professor is a <select> now — fires on change, not input
-            state.filters.professor = el.value;
-            syncFilterBars();
-        } else if (kind === 'group') state.filters.group = el.value;
-        else return;
-
-        // Mirror text into the sibling bars without re-rendering this one
-        const siblings = [elements.filterBarMobile, elements.filterDrawerBar]
-            .filter(b => b && b !== bar);
-        for (const other of siblings) {
-            const twin = other.querySelector(`[data-filter="${kind}"]`);
-            if (twin && document.activeElement !== twin) twin.value = el.value;
-        }
-        // Group text: debounce the list refresh (typing "40" = one render, not two)
-        if (kind === 'group') { debouncedGroupRefresh(); return; }
-        refreshLists();
+        if (kind !== 'group') return;
+        state.filters.group = el.value;
+        syncFilterBars();
+        debouncedGroupRefresh();
     });
 }
 
@@ -1598,19 +1590,6 @@ function saveToStorage() {
         localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(state.selectedCourses));
     } catch (error) {
         console.error('Error saving to storage:', error);
-    }
-}
-
-function loadFromStorage() {
-    try {
-        const saved = localStorage.getItem(CONFIG.STORAGE_KEY);
-        if (saved) {
-            const ids = JSON.parse(saved);
-            // Keep only IDs that exist in the active dataset
-            state.selectedCourses = ids.filter(id => findCourseById(id));
-        }
-    } catch (error) {
-        console.error('Error loading from storage:', error);
     }
 }
 
@@ -1765,7 +1744,7 @@ function applyHistoryState(ids, direction, trail) {
     state.unitsWarned = false;
     saveSchedules();
     updateSummary();
-    refreshLists();
+    [...added, ...removed].forEach(patchCardSelectionState);
     renderSchedule();
     renderScheduleTabs();
 
@@ -1890,6 +1869,9 @@ function duplicateSchedule(id) {
     const copy = { id: newId, name: `${tab.name} (کپی)`.slice(0, 40), courses: [...tab.courses] };
     if (tab.validationOverrides) copy.validationOverrides = { ...tab.validationOverrides };
     state.schedules.push(copy);
+    if (state.datasetExceptions[id]) state.datasetExceptions[newId] = getTabExceptions(id).map(snapshotCourse);
+    if (state.courseOrigins[id]) state.courseOrigins[newId] = { ...state.courseOrigins[id] };
+    saveDatasetMeta();
     switchSchedule(newId);
     renderScheduleTabs();
     syncOverlayAfterSchedulesChange();
@@ -1905,6 +1887,7 @@ function switchSchedule(id) {
     // stash the outgoing selection, then swap
     syncSchedulesFromState();
     state.activeScheduleId = id;
+    lastRenderWasStructural = true;
     state.selectedCourses = [...target.courses];
     state.unitsWarned = false;
     saveSchedules();
@@ -1930,7 +1913,10 @@ function deleteSchedule(id) {
     if (!confirm(`برنامه "${tab.name}" با ${toPersianNumber(count)} درس حذف شود؟`)) return;
 
     state.schedules = state.schedules.filter(t => t.id !== id);
-    delete state.history[id]; // per-tab history goes with the tab
+    delete state.history[id];
+    delete state.datasetExceptions[id];
+    delete state.courseOrigins[id];
+    saveDatasetMeta();
     if (id === state.activeScheduleId) {
         // switch to the first remaining tab without the confirm dance
         const next = state.schedules[0];
@@ -1943,6 +1929,7 @@ function deleteSchedule(id) {
     }
     saveSchedules();
     renderScheduleTabs();
+    updateUndoRedoButtons();
     syncOverlayAfterSchedulesChange();
     showToast(`"${tab.name}" حذف شد`, 'info');
 }
@@ -1977,6 +1964,7 @@ function renameSchedule(id) {
     tab.name = trimmed.slice(0, 40);
     saveSchedules();
     renderScheduleTabs();
+    updateUndoRedoButtons();
     syncOverlayAfterSchedulesChange();
 }
 
@@ -2312,14 +2300,14 @@ function matchesQuery(course, q) {
         || normalizedFaText(course.name).includes(q)
         || course.professor.includes(q)
         || normalizedFaText(course.professor).includes(q)
-        || course.code.includes(q)
-        || String(course.group).includes(q);
+        || faDigitsToLatin(course.code).includes(q)
+        || faDigitsToLatin(course.group).includes(q);
 }
 
 /** Space/ZWNJ-insensitive mirror of a Persian string: every space and ZWNJ
  *  is removed, so "در برنامه" (user) matches the portal's "دربرنامه" both ways */
 function normalizedFaText(str) {
-    return String(str || '').replace(/[\s\u200c]+/g, '');
+    return faDigitsToLatin(String(str || '')).replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c]+/g, '');
 }
 
 /** Is any advanced filter active? */
@@ -2348,6 +2336,7 @@ function countActiveFilters() {
     if (f.hasTime) n++;
     if (f.onlyAvailable) n++;
     if (f.onlyFull) n++;
+    if (f.sortAsc) n++;
     return n;
 }
 
@@ -2405,7 +2394,7 @@ function matchesFilters(course) {
         } else if (course.units !== f.units) return false;
     }
 
-    if (f.group.trim() && !String(course.group).includes(f.group.trim())) return false;
+    if (f.group.trim() && !faDigitsToLatin(course.group).includes(faDigitsToLatin(f.group.trim()))) return false;
 
     return true;
 }
@@ -2433,7 +2422,7 @@ function filterCourses(query) {
             .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
             .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
         const qNorm = normalizedFaText(q);
-        list = list.filter(c => matchesQuery(c, q) || matchesQuery(c, qNorm));
+        list = list.filter(c => matchesQuery(c, qNorm));
     }
 
     list = sortCourses(list);
@@ -2491,7 +2480,7 @@ function courseCardHtml(course) {
     const accent = course.color || (course.isException ? colorForException(course) : 'var(--border-focus)');
 
     return `
-        <div class="course-result ${selectable ? '' : 'disabled'}" data-course-id="${courseId}" style="--course-accent: ${accent}">
+        <div class="course-result ${isSelected ? 'selected-card' : ''} ${selectable ? '' : 'disabled'}" data-course-id="${courseId}" style="--course-accent: ${accent}">
             <div class="course-result-header">
                 <span class="course-result-name"><span class="course-dot" aria-hidden="true"></span>${escapeHtml(course.name)} ${badge}${shareBadge}${exBadge}</span>
                 <span class="course-result-code">${toPersianNumber(course.code)}</span>
@@ -2505,7 +2494,7 @@ function courseCardHtml(course) {
                     : '<span>ظرفیت: نامشخص</span>'}
             </div>
             <div class="course-result-schedule">${scheduleTagsHtml(course)}</div>
-            ${btn}
+            ${showSwap && isValidationEnabled('duplicate') ? '' : btn}
             ${swapBtn}
         </div>
     `;
@@ -2552,83 +2541,51 @@ function bindCardButtons(container) {
     });
 }
 
-/* Mobile courses page renders in windows: 60 cards at a time (append on
-   demand). 1300+ DOM nodes per keystroke was the main lag source. */
-const SEARCH_WINDOW = 60;
-let searchRenderedCount = 0;
-let searchSourceList = [];
-let searchSentinel = null;
+// Only render the visible catalogue. Reuse the same paging logic on both
+// layouts, with an explicit next button if IntersectionObserver is unavailable.
+const COURSE_BATCH = 36;
+let catalogueObserver = null;
 
-function renderSearchResults(courses, isInitial) {
-    searchSourceList = courses;
-    searchRenderedCount = 0;
-
+function renderCatalogue(host, courses) {
+    catalogueObserver?.disconnect();
+    host.replaceChildren();
+    host.scrollTop = 0;
     if (!courses.length) {
-        elements.resultsCount.textContent = 'نتیجه‌ای یافت نشد';
-        elements.resultsList.innerHTML = `
-            <div class="empty-state">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                    <circle cx="11" cy="11" r="8"></circle>
-                    <path d="m21 21-4.35-4.35"></path>
-                </svg>
-                <p>درسی با این مشخصات یافت نشد</p>
-            </div>`;
+        host.innerHTML = '<div class="empty-state"><p>درسی با این مشخصات یافت نشد</p></div>';
         return;
     }
-
-    elements.resultsCount.textContent = isInitial
-        ? `${toPersianNumber(courses.length)} درس ارائه‌شده`
-        : `${toPersianNumber(courses.length)} نتیجه${hasActiveFilters() ? ' (فیلتر شده)' : ''}`;
-
-    elements.resultsList.innerHTML = '';
-    appendSearchWindow();
-}
-
-function appendSearchWindow() {
-    if (searchRenderedCount >= searchSourceList.length) return;
-    const slice = searchSourceList.slice(searchRenderedCount, searchRenderedCount + SEARCH_WINDOW);
-    const frag = document.createDocumentFragment();
-    const tmp = document.createElement('div');
-    tmp.innerHTML = slice.map(courseCardHtml).join('');
-    while (tmp.firstChild) {
-        const card = tmp.firstChild;
-        frag.appendChild(card);
-        if (state.selectedCourses.includes(card.dataset && card.dataset.courseId)) card.classList.add('selected-card');
-    }
-    elements.resultsList.appendChild(frag);
-    searchRenderedCount += slice.length;
-    bindCardButtons(elements.resultsList); // idempotent: re-arms delegation after innerHTML resets
-
-    // Loading sentinel: one element at the end, replaced each append
-    if (searchRenderedCount < searchSourceList.length) {
-        if (!searchSentinel || !searchSentinel.isConnected) {
-            searchSentinel = document.createElement('div');
-            searchSentinel.className = 'results-sentinel';
-            searchSentinel.style.height = '1px';
-            elements.resultsList.appendChild(searchSentinel);
-        } else {
-            elements.resultsList.appendChild(searchSentinel);
+    bindCardButtons(host);
+    const more = document.createElement('button');
+    more.className = 'catalogue-more';
+    more.type = 'button';
+    more.textContent = 'نمایش دروس بیشتر';
+    host.append(more);
+    let offset = 0;
+    function appendBatch() {
+        const batch = courses.slice(offset, offset + COURSE_BATCH);
+        more.insertAdjacentHTML('beforebegin', batch.map(courseCardHtml).join(''));
+        offset += batch.length;
+        if (offset >= courses.length) {
+            catalogueObserver?.disconnect();
+            more.remove();
         }
-        observeSearchSentinel();
-    } else if (searchSentinel) {
-        searchSentinel.remove();
-        searchSentinel = null;
+    }
+    more.addEventListener('click', appendBatch);
+    appendBatch();
+    if (more.isConnected && 'IntersectionObserver' in window) {
+        catalogueObserver = new IntersectionObserver(entries => {
+            if (more.isConnected && entries.some(entry => entry.isIntersecting)) appendBatch();
+        }, { root: host, rootMargin: '480px 0px' });
+        catalogueObserver.observe(more);
     }
 }
 
-let searchObserver = null;
-function observeSearchSentinel() {
-    if (!searchObserver) {
-        searchObserver = new IntersectionObserver(entries => {
-            if (entries.some(en => en.isIntersecting)) appendSearchWindow();
-        }, { root: elements.resultsList, rootMargin: '400px' });
-    }
-    if (searchSentinel) searchObserver.observe(searchSentinel);
-}
-
-function showSearchResults(isInitial = false) {
+function showSearchResults() {
+    if (!isMobileViewport()) return;
     const { list, initial } = filterCourses(elements.searchInput.value);
-    renderSearchResults(list, isInitial && initial);
+    elements.resultsCount.textContent = toPersianNumber(list.length) + (initial ? ' درس ارائه‌شده' : ' نتیجه');
+    elements.btnFiltersApply.textContent = 'نمایش ' + toPersianNumber(list.length) + ' درس';
+    renderCatalogue(elements.resultsList, list);
 }
 
 /* ── Mobile view switcher: schedule page vs courses page ── */
@@ -2642,86 +2599,37 @@ function setMobileView(view) {
 
     const courses = view === 'courses';
     const mobile = isMobileViewport();
-    syncMobileHeaderVar();
+    closeDockMenu();
+    if (courses && isFitMode()) elements.btnFitTable.click();
 
-    // Leaving the schedule page while fullscreen fit-mode is active would
-    // carry its body scroll-lock into the other tab - exit it properly first.
-    if (mobile && courses && elements.scheduleContainer.classList.contains('fit-mode')) {
-        elements.btnFitTable.click();
-    }
-    // Safety net: a view switch must never leave the page scroll-locked
-    // (stuck modal-open class or leftover inline overflow).
-    if (mobile && !document.querySelector('.modal-overlay.active')) {
-        document.body.classList.remove('modal-open');
-        document.body.style.removeProperty('overflow');
-    }
-
-    // ── Directional push between the two pages (GSAP, motion.js) ──
-    // schedule → courses : schedule exits LEFT, courses enters from RIGHT.
-    // courses → schedule : the exact reverse.
-    // The outgoing page is pinned pixel-exact BEFORE any relayout, so the
-    // switch itself causes zero visual jump — only the two panels slide.
-    const outgoing = courses ? elements.scheduleSection : elements.coursesPage;
-    const incoming = courses ? elements.coursesPage : elements.scheduleSection;
-
-    // A fast double-switch must never leave a stale pinned overlay behind
-    if (window.Motion) Motion.viewPushCancel();
-    document.body.classList.remove('view-pushing');
-
-    // While the push runs, bind the view to the viewport (see the
-    // body.view-pushing rule in style.css): an unbounded flex column lets
-    // the pinned schedule section grow and smears the static stats bar
-    // across the table during the slide.
-    const lockViewport = () => document.body.classList.add('view-pushing');
-    const unlockViewport = () => document.body.classList.remove('view-pushing');
-
-    const showIncoming = () => {
-        incoming.classList.remove('view-hidden');
-        if (incoming === elements.coursesPage) incoming.hidden = false;
-        // Lets CSS lay the courses page out as a viewport-filling flex column
-        document.body.classList.toggle('view-courses', mobile && courses);
-    };
-    const hideOutgoing = () => {
-        outgoing.classList.add('view-hidden');
-        if (outgoing === elements.coursesPage) outgoing.hidden = true;
-        unlockViewport();
-    };
-
-    const pushed = changed && mobile && window.Motion && Motion.viewPush({
-        outgoing: outgoing,
-        incoming: incoming,
-        dir: courses ? 'fwd' : 'back',
-        midway: showIncoming,   // relayout happens while the screen is frozen
-        onDone: hideOutgoing
-    });
-    if (pushed) lockViewport();
-
-    if (!pushed) {
-        // Fallback (reduced motion / no GSAP / first paint): instant swap
-        showIncoming();
-        hideOutgoing();
-    }
-
-    // Desktop-only chrome: both mobile pages have their own search/filter UI
+    document.body.classList.toggle('view-courses', courses);
+    elements.scheduleSection.classList.toggle('view-hidden', courses);
+    elements.coursesPage.hidden = !courses;
     elements.searchSection.classList.toggle('view-hidden', mobile);
     elements.summaryControls.classList.toggle('view-hidden', mobile);
-
     elements.viewBtnSchedule.classList.toggle('active', !courses);
     elements.viewBtnSchedule.setAttribute('aria-pressed', String(!courses));
     elements.viewBtnCourses.classList.toggle('active', courses);
     elements.viewBtnCourses.setAttribute('aria-pressed', String(courses));
 
-    placeStatsBar();
-    placeDockIndicator(!pushed); // pill slides with the push, jumps on fallback
-
-    if (changed) {
+    // Retain search, accumulated batches and scroll position across switches.
+    if (courses && !elements.resultsList.childElementCount) showSearchResults();
+    if (changed && !courses) agendaDay = '';
+    placeDockIndicator(!changed);
+    if (changed && mobile) {
         window.scrollTo({ top: 0, behavior: 'instant' });
-        if (courses) {
-            showSearchResults(true);
-            const list = document.getElementById('resultsList');
-            if (list) list.scrollTop = 0;
-        }
+        if (!courses) renderAgenda();
+        animateEntry(courses ? elements.coursesPage : elements.scheduleContainer, courses ? -1 : 1);
     }
+}
+
+function animateEntry(el, direction = 1) {
+    if (!el.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    el.getAnimations().filter(a => a.id === 'entry').forEach(a => a.cancel());
+    el.animate([
+        { opacity: 0.45, transform: 'translateX(' + direction * 14 + 'px)' },
+        { opacity: 1, transform: 'none' }
+    ], { id: 'entry', duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
 }
 
 /** Slide the dock's selection pill under the active tab (GSAP-tweened by
@@ -2738,12 +2646,6 @@ function placeDockIndicator(instant) {
     }
     ind.style.transform = `translateX(${btn.offsetLeft}px)`;
     ind.style.width = `${btn.offsetWidth}px`;
-}
-
-function isSearchModalOpen() {
-    // Legacy name kept for callers: on mobile the "search surface" is the
-    // courses PAGE now (or the filters sheet while it is open)
-    return activeMobileView === 'courses' || elements.filtersModal.classList.contains('active');
 }
 
 /* Mobile filters bottom-sheet: open/close */
@@ -2764,30 +2666,10 @@ function setCustomDataInfoOpen(open) {
 
 /** Desktop panel list */
 function renderPanelList() {
+    if (isMobileViewport()) return;
+    elements.panelCount.textContent = toPersianNumber(state.selectedCourses.length + '/' + getListCourses().length);
     const { list } = filterCourses(elements.panelSearch.value);
-
-    elements.panelCount.textContent = toPersianNumber(
-        `${state.selectedCourses.length}/${getListCourses().length}`
-    );
-
-    if (!list.length) {
-        elements.panelList.innerHTML = `
-            <div class="empty-state">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                    <circle cx="11" cy="11" r="8"></circle>
-                    <path d="m21 21-4.35-4.35"></path>
-                </svg>
-                <p>${hasActiveFilters() ? 'درسی با این فیلترها یافت نشد' : 'نتیجه‌ای یافت نشد'}</p>
-            </div>`;
-        return;
-    }
-
-    elements.panelList.innerHTML = list.map(courseCardHtml).join('');
-    // Highlight cards already in the plan with their own accent ring
-    elements.panelList.querySelectorAll('.course-result[data-course-id]').forEach(card => {
-        if (state.selectedCourses.includes(card.dataset.courseId)) card.classList.add('selected-card');
-    });
-    bindCardButtons(elements.panelList);
+    renderCatalogue(elements.panelList, list);
 }
 
 /**
@@ -2798,69 +2680,19 @@ function renderPanelList() {
  * changes (filters, dataset swap, tab switch).
  */
 function patchCardSelectionState(courseId) {
-    const touched = [];
     const course = findCourseById(courseId);
-    if (course) touched.push(course);
-    // Same-code variants swap their button/swap-row, so patch them too
-    if (course) {
-        getListCourses().forEach(c => { if (c.code === course.code && c !== course) touched.push(c); });
-    }
-    if (!touched.length) return false;
-
-    let patched = 0;
-    [elements.panelList, elements.resultsList].forEach(host => {
-        if (!host) return;
-        touched.forEach(c => {
-            const card = host.querySelector(`.course-result[data-course-id="${CSS.escape(getCourseId(c))}"]`);
-            if (!card) return;
-            const tmp = document.createElement('div');
-            tmp.innerHTML = courseCardHtml(c).trim();
-            const fresh = tmp.firstElementChild;
-            if (!fresh) return;
-            // Preserve the user's scroll position by replacing in place
-            card.replaceWith(fresh);
-            patched++;
-        });
+    if (!course) return;
+    const host = isMobileViewport() ? elements.resultsList : elements.panelList;
+    host.querySelectorAll('.course-result[data-course-id]').forEach(card => {
+        const item = findCourseById(card.dataset.courseId);
+        if (item && item.code === course.code) card.outerHTML = courseCardHtml(item);
     });
-    return patched > 0;
-}
-
-/** Keep --m-header-h in sync with the real mobile header height (the dock,
-    warning banners etc. change it), so the courses page height follows. */
-function syncMobileHeaderVar() {
-    const header = document.querySelector('.app-header');
-    if (header) {
-        document.documentElement.style.setProperty('--m-header-h', header.offsetHeight + 'px');
-    }
-}
-
-/** Stats bar placement: inside the schedule section (mobile pages) vs
-    header (desktop). Runs on view switch + breakpoint crossings. */
-function placeStatsBar() {
-    const stats = document.getElementById('headerStats');
-    const section = document.querySelector('.schedule-section');
-    if (!stats || !section) return;
-    if (isMobileViewport() && stats.parentElement !== section) {
-        section.insertBefore(stats, section.firstChild);
-    } else if (!isMobileViewport()) {
-        const headerContent = document.querySelector('.header-content');
-        const headerActions = document.querySelector('.header-actions');
-        if (headerContent && stats.parentElement !== headerContent) {
-            headerContent.insertBefore(stats, headerActions);
-        }
-    }
 }
 
 /** Refresh every course list view */
 function refreshLists() {
-    renderPanelList();
-    if (isMobileViewport()) {
-        const { list, initial } = filterCourses(elements.searchInput.value);
-        renderSearchResults(list, initial && !elements.searchInput.value.trim());
-    } else if (isSearchModalOpen()) {
-        const { list, initial } = filterCourses(elements.searchInput.value);
-        renderSearchResults(list, initial && !elements.searchInput.value.trim());
-    }
+    if (!isMobileViewport()) renderPanelList();
+    else if (activeMobileView === 'courses' || elements.resultsList.childElementCount) showSearchResults();
     if (elements.listModal.classList.contains('active')) {
         renderSelectedList();
     }
@@ -2889,16 +2721,14 @@ function swapCourseGroup(fromId, toId) {
     const fromCourse = findCourseById(fromId);
     const toCourse = findCourseById(toId);
     if (!fromCourse || !toCourse) return false;
-    if (toCourse.code !== fromCourse.code) return false;
+    if (toCourse.code !== fromCourse.code || state.selectedCourses.includes(toId)) return false;
     const beforeIds = [...state.selectedCourses];
     const idx = state.selectedCourses.indexOf(fromId);
     if (idx === -1) {
         showToast('این گروه در برنامه نیست', 'warning');
         return false;
     }
-    if (!isValidationEnabled('capacity') && !isCapacityAvailable(toCourse)) {
-        // Capacity rule OFF: fall through instead of blocking the swap
-    } else if (!isCapacityAvailable(toCourse)) {
+    if (isValidationEnabled('capacity') && !isCapacityAvailable(toCourse)) {
         showToast(`ظرفیت گروه ${toPersianNumber(toCourse.group)} درس "${toCourse.name}" پر شده است`, 'error');
         return false;
     }
@@ -2974,7 +2804,7 @@ function addCourse(courseId) {
     saveSchedules();
     updateSummary();
     patchCardSelectionState(courseId);
-    if (isSearchModalOpen() || elements.listModal.classList.contains('active')) refreshLists();
+    if (elements.listModal.classList.contains('active')) renderSelectedList();
     renderSchedule();
     pushHistory(beforeIds);
 
@@ -3126,21 +2956,28 @@ function updateSummary() {
     const totalCourses = state.selectedCourses.length;
     const totalUnits = getTotalUnits();
 
+    const count = toPersianNumber(totalCourses);
+    elements.panelCount.textContent = count + '/' + toPersianNumber(getListCourses().length);
+    elements.viewDockBadge.textContent = count;
+    elements.viewDockBadge.classList.toggle('hidden', !totalCourses);
+    elements.scheduleTabs.querySelectorAll('.active .schedule-tab-count, .schedule-tabs-trigger .schedule-tab-count')
+        .forEach(el => { el.textContent = count; });
+
     // Feedback: counter pops when its value actually changes
     if (elements.selectedCount.textContent !== toPersianNumber(totalCourses)) popValue(elements.selectedCount);
     if (elements.totalUnits.textContent !== formatUnits(totalUnits)) popValue(elements.totalUnits);
 
     elements.selectedCount.textContent = toPersianNumber(totalCourses);
-    // Units counter: GSAP tween between values; countTo returns false when it
-    // won't animate (no GSAP / reduced motion) → set the value instantly.
+    // Fall back to the final value when animation is unavailable.
     let tweened = false;
     if (window.Motion && elements.totalUnits.dataset.val != null) {
-        const prev = parseInt(elements.totalUnits.dataset.val, 10) || 0;
+        const prev = Number(elements.totalUnits.dataset.val) || 0;
         if (prev !== totalUnits) tweened = Motion.countTo(elements.totalUnits, prev, totalUnits, formatUnits);
     }
     if (!tweened) elements.totalUnits.textContent = formatUnits(totalUnits);
     elements.totalUnits.dataset.val = String(totalUnits);
     elements.limitUnits.textContent = toPersianNumber(CONFIG.MAX_UNITS);
+    document.getElementById('mobileLimit').textContent = 'از ' + elements.limitUnits.textContent;
 
     // Over-limit styling (units rule OFF → flag hidden, counter stays normal)
     updateUnitsFlag();
@@ -3165,11 +3002,20 @@ function initializeScheduleTable() {
 }
 
 function renderSchedule() {
+    if (isFitMode()) {
+        renderTransposedSchedule();
+        syncScheduleEmpty();
+        return;
+    }
     // Normal grid on every viewport: day rows / hour columns. On phones the
     // wrapper scrolls horizontally so blocks keep their real hour positions;
     // the fullscreen fit button swaps to the compressed transposed grid.
     const hours = getScheduleHours();
-    if (JSON.stringify(hours) !== JSON.stringify(state.currentHours) ||
+    const hasFriday = [...state.selectedCourses, ...(state.overlaySchedule?.ids || [])]
+        .some(id => findCourseById(id)?.schedule.some(slot => slot.day === 'جمعه'));
+    const daysChanged = hasFriday !== state.gridDays.includes('جمعه');
+    if (daysChanged) state.gridDays = hasFriday ? [...CONFIG.DAYS, 'جمعه'] : CONFIG.DAYS;
+    if (daysChanged || JSON.stringify(hours) !== JSON.stringify(state.currentHours) ||
         state.currentTransposed) {
         state.currentHours = hours;
         state.currentTransposed = false;
@@ -3199,11 +3045,17 @@ function renderSchedule() {
     const exiting = [];
     elements.scheduleBody.querySelectorAll('.course-block').forEach(el => {
         const key = `${el.dataset.courseId}|${el.dataset.start}|${el.dataset.end}|${el.dataset.day}|${el.dataset.parity || ''}`;
-        if (wants[key] && !fresh[key]) {
+        if (el.classList.contains('course-block-overlay')) {
+            el.remove();
+            return;
+        }
+        const slot = wants[key];
+        const sameWidth = slot && el.classList.contains('parity-half') === hasOppositeParityBlock(slot);
+        if (sameWidth && !fresh[key] && !structural) {
             fresh[key] = el; // unchanged block: kept in place, zero animation
         } else {
-            el.remove(); // changed slot / moved course
-            if (wrapper) exiting.push(cloneBlockForExit(el));
+            if (!slot && !structural && wrapper && window.Motion?.canAnimate()) exiting.push(cloneBlockForExit(el));
+            el.remove();
         }
     });
 
@@ -3242,18 +3094,110 @@ function renderSchedule() {
     renderOverlayBlocks();
     renderNotimeChips();
     syncScheduleEmpty();
+    renderAgenda();
+}
+
+let preferGrid = false;
+let agendaDay = '';
+let agendaTab = null;
+
+function renderAgenda() {
+    const container = elements.scheduleContainer;
+    const toggle = document.getElementById('toggleLayout');
+    const grid = preferGrid || !!state.overlaySchedule;
+    container.classList.toggle('show-grid', grid);
+    toggle.disabled = !!state.overlaySchedule;
+    toggle.setAttribute('aria-label', grid ? 'نمای روزانه' : 'نمای جدولی');
+    toggle.setAttribute('aria-pressed', String(grid));
+    toggle.querySelector('span').textContent = grid ? 'روزانه' : 'جدول';
+    if (!isMobileViewport() || activeMobileView === 'courses' || grid) return;
+
+    const days = document.getElementById('agendaDays');
+    const sessions = document.getElementById('agendaSessions');
+    const courses = state.selectedCourses.map(findCourseById).filter(Boolean);
+    document.getElementById('agendaEmpty').hidden = !!courses.length;
+    if (agendaTab !== state.activeScheduleId || !courses.length) agendaDay = '';
+    agendaTab = state.activeScheduleId;
+    days.replaceChildren();
+    sessions.replaceChildren();
+    if (!courses.length) return;
+
+    const groups = new Map(CONFIG.DAYS.map(day => [day, []]));
+    const untimed = [];
+    for (const course of courses) {
+        if (!course.schedule.length) untimed.push({ course });
+        for (const slot of course.schedule) {
+            if (!groups.has(slot.day)) groups.set(slot.day, []);
+            groups.get(slot.day).push({ course, slot });
+        }
+    }
+    if (untimed.length) groups.set('بدون ساعت', untimed);
+    if (!groups.get(agendaDay)?.length) agendaDay = '';
+
+    const addDay = (day, entries) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('aria-pressed', String(day === agendaDay));
+        btn.textContent = day || 'کل هفته';
+        if (entries) {
+            const n = document.createElement('span');
+            n.textContent = toPersianNumber(entries.length);
+            btn.append(n);
+        }
+        btn.addEventListener('click', () => {
+            agendaDay = day;
+            renderAgenda();
+            days.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+            animateEntry(sessions);
+        });
+        days.append(btn);
+    };
+    addDay('');
+    for (const [day, entries] of groups) {
+        if (!entries.length) continue;
+        addDay(day, entries);
+        if (agendaDay && agendaDay !== day) continue;
+        const heading = document.createElement('h3');
+        heading.textContent = day;
+        sessions.append(heading);
+        entries.sort((a, b) => a.slot ? parseTime(a.slot.start) - parseTime(b.slot.start) : 0);
+        for (const { course, slot } of entries) {
+            const btn = document.createElement('button');
+            btn.className = 'agenda-session';
+            btn.type = 'button';
+            btn.style.setProperty('--course-accent', course.color || colorForException(course));
+            const parity = slotParityLabel(slot);
+            if (slot) {
+                const time = document.createElement('span');
+                time.className = 'agenda-time';
+                time.dir = 'ltr';
+                time.textContent = toPersianTime(slot.start) + '\n' + toPersianTime(slot.end);
+                btn.append(time);
+            }
+            const description = document.createElement('span');
+            const title = document.createElement('strong');
+            title.textContent = course.name;
+            description.append(title, course.professor + ' · گروه ' + toPersianNumber(course.group));
+            if (parity) description.append(' · هفته ' + parity);
+            const units = document.createElement('span');
+            units.textContent = formatUnits(course.units) + ' واحد';
+            btn.append(description, units);
+            btn.addEventListener('click', () => showCourseModal(course));
+            sessions.append(btn);
+        }
+    }
+    const active = days.querySelector('[aria-pressed="true"]');
+    days.scrollLeft = active.offsetLeft + (active.offsetWidth - days.clientWidth) / 2;
 }
 
 /** Composed getting-started view over the grid while the plan has no course */
 function syncScheduleEmpty() {
     const el = document.getElementById('scheduleEmpty');
     if (!el) return;
-    const hasCourses = state.selectedCourses.some(id => !!findCourseById(id));
-    if (hasCourses) {
-        el.hidden = true;
-    } else {
-        el.hidden = false;
-    }
+    const hasCourses = state.overlaySchedule || state.selectedCourses.some(id => !!findCourseById(id));
+    el.hidden = !!hasCourses;
+    elements.scheduleContainer.classList.toggle('empty-plan', !hasCourses);
+    if (!hasCourses) preferGrid = false;
 }
 
 /** True right after table rebuild/tab switch → blocks play their entrance */
@@ -3286,7 +3230,7 @@ function buildScheduleTable(hours) {
     elements.scheduleBody.innerHTML = '';
 
     // Day rows
-    CONFIG.DAYS.forEach(day => {
+    state.gridDays.forEach(day => {
         const row = document.createElement('tr');
         row.className = 'day-row';
         row.dataset.day = day;
@@ -3353,11 +3297,10 @@ function cloneBlockForExit(el) {
     const cell = el.parentElement;
     const wrapper = elements.scheduleBody.closest('.table-wrapper');
     if (!cell || !wrapper) return clone; // caller discards on onComplete
-    const cr = cell.getBoundingClientRect();
     const wr = wrapper.getBoundingClientRect();
     const rect = el.getBoundingClientRect();
-    clone.style.left = `${Math.round(rect.left - wr.left)}px`;
-    clone.style.top = `${Math.round(rect.top - wr.top)}px`;
+    clone.style.left = `${Math.round(rect.left - wr.left + wrapper.scrollLeft)}px`;
+    clone.style.top = `${Math.round(rect.top - wr.top + wrapper.scrollTop)}px`;
     clone.style.width = `${Math.round(rect.width)}px`;
     clone.style.height = `${Math.round(rect.height)}px`;
     clone.style.right = 'auto';
@@ -3366,7 +3309,7 @@ function cloneBlockForExit(el) {
     clone.style.zIndex = '30';
     clone.style.margin = '0';
     clone.style.pointerEvents = 'none';
-    clone.style.top = `${Math.round(cr.top - wr.top) + 3}px`;
+    clone.setAttribute('aria-hidden', 'true');
     wrapper.appendChild(clone);
     return clone;
 }
@@ -3473,7 +3416,7 @@ function hasOppositeParityBlock(slot) {
 // tall and narrow so it fits the phone width without horizontal scroll.
 // Empty hour rows collapse to a slim strip; empty day columns stay narrow.
 
-const DAY_SHORT = { 'شنبه': 'ش', 'یکشنبه': 'ی', 'دوشنبه': 'د', 'سه‌شنبه': 'س', 'چهارشنبه': 'چ', 'پنجشنبه': 'پ' };
+const DAY_SHORT = { 'جمعه': 'ج', 'شنبه': 'ش', 'یکشنبه': 'ی', 'دوشنبه': 'د', 'سه‌شنبه': 'س', 'چهارشنبه': 'چ', 'پنجشنبه': 'پ' };
 
 /** Union of base hours + selected-course hours, in the transposed grid */
 function getTransposedHours() {
@@ -3484,7 +3427,7 @@ function buildTransposedTable(hours) {
     const theadRow = elements.scheduleTable.querySelector('.time-header');
     // RTL row: time label first (right), then days right-to-left
     theadRow.innerHTML = '<th class="day-header hour-col-header">ساعت / روز</th>' +
-        CONFIG.DAYS.map(d => `<th class="day-col-header">${DAY_SHORT[d] || d}</th>`).join('');
+        state.gridDays.map(d => `<th class="day-col-header">${DAY_SHORT[d] || d}</th>`).join('');
 
     elements.scheduleBody.innerHTML = '';
 
@@ -3498,7 +3441,7 @@ function buildTransposedTable(hours) {
         timeCell.className = 'hour-label';
         row.appendChild(timeCell);
 
-        CONFIG.DAYS.forEach(day => {
+        state.gridDays.forEach(day => {
             const cell = document.createElement('td');
             cell.dataset.hour = hour;
             cell.dataset.day = day;
@@ -3516,7 +3459,7 @@ function buildTransposedTable(hours) {
     notimeTh.className = 'hour-label';
     notimeRow.appendChild(notimeTh);
     const notimeCell = document.createElement('td');
-    notimeCell.colSpan = CONFIG.DAYS.length;
+    notimeCell.colSpan = state.gridDays.length;
     notimeCell.className = 'notime-cell';
     notimeRow.appendChild(notimeCell);
     elements.scheduleBody.appendChild(notimeRow);
@@ -3553,13 +3496,13 @@ function renderTransposedSchedule() {
         });
     });
 
-    // Mark rows a multi-hour block flows over, then collapse truly empty rows
+    // Keep every occupied row at full height, including the middle of long classes.
     elements.scheduleBody.querySelectorAll('.course-block[data-span-rows]').forEach(block => {
-        const endHour = block.dataset.spanEndHour;
-        const day = block.dataset.spanDay;
-        const lastCell = elements.scheduleBody.querySelector(
-            `tr[data-hour="${endHour}"] td[data-day="${day}"]`);
-        if (lastCell) lastCell.classList.add('span-covered');
+        for (let h = Number(block.parentElement.dataset.hour) + 1; h <= Number(block.dataset.spanEndHour); h++) {
+            const cell = elements.scheduleBody.querySelector(
+                `tr[data-hour="${h}"] td[data-day="${block.dataset.spanDay}"]`);
+            cell?.classList.add('span-covered');
+        }
     });
 
     // Collapse hour rows that have no course block in any day cell — rows a
@@ -3582,7 +3525,10 @@ function renderTransposedSchedule() {
         const cell = block.parentElement;
         const top = cell.getBoundingClientRect().top;
         const bottom = lastCell.getBoundingClientRect().bottom;
-        block.style.height = `${Math.max(44, Math.round(bottom - top) - 4)}px`;
+        const siblings = [...cell.querySelectorAll('.course-block[data-span-rows]')];
+        const height = Math.round((bottom - top) / siblings.length);
+        block.style.top = (2 + height * siblings.indexOf(block)) + 'px';
+        block.style.height = Math.max(20, height - 4) + 'px';
     });
 
     renderNotimeChips();
@@ -3611,10 +3557,14 @@ function icsStamp(d) {
 /** Build the RFC 5545 ICS text for every selected course's sessions.
  *  Class times are Tehran local (UTC+3:30) — declared via TZID-free
  *  floating local time to keep the file dependency-free. */
-function buildIcsContent() {
+function escapeIcsText(text) {
+    return text.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/[,;]/g, '\\$&');
+}
+
+function buildIcsContent(firstParity = 'odd') {
     const firstSaturday = icsFirstOccurrenceDate();
-    const dayIndex = { 'شنبه': 0, 'یکشنبه': 1, 'دوشنبه': 2, 'سه‌شنبه': 3, 'چهارشنبه': 4, 'پنجشنبه': 5 };
-    const byDay = ['SA', 'SU', 'MO', 'TU', 'WE', 'TH'];
+    const dayIndex = { 'شنبه': 0, 'یکشنبه': 1, 'دوشنبه': 2, 'سه‌شنبه': 3, 'چهارشنبه': 4, 'پنجشنبه': 5, 'جمعه': 6 };
+    const byDay = ['SA', 'SU', 'MO', 'TU', 'WE', 'TH', 'FR'];
 
     const lines = [
         'BEGIN:VCALENDAR',
@@ -3634,7 +3584,9 @@ function buildIcsContent() {
             const di = dayIndex[slot.day];
             if (di === undefined) return;
             const dayBase = new Date(firstSaturday);
-            dayBase.setUTCDate(dayBase.getUTCDate() + di);
+            const alternating = slot.cadence === 'biweekly';
+            const offset = alternating && slotParityLabel(slot) && slot.parity !== firstParity ? 7 : 0;
+            dayBase.setUTCDate(dayBase.getUTCDate() + di + offset);
             const t0 = parseTime(slot.start);
             const t1 = parseTime(slot.end);
             // Floating local time (no Z suffix) — calendars treat it as local,
@@ -3656,9 +3608,9 @@ function buildIcsContent() {
                 `DTSTAMP:${icsStamp(new Date())}`,
                 `DTSTART:${dtStart}`,
                 `DTEND:${dtEnd}`,
-                `SUMMARY:${summary}`,
-                `DESCRIPTION:${desc}`,
-                `RRULE:FREQ=WEEKLY;BYDAY=${byDay[di]}`,
+                `SUMMARY:${escapeIcsText(summary)}`,
+                `DESCRIPTION:${escapeIcsText(desc)}`,
+                `RRULE:FREQ=WEEKLY;${alternating ? 'INTERVAL=2;' : ''}BYDAY=${byDay[di]}`,
                 'END:VEVENT'
             );
         });
@@ -3683,7 +3635,7 @@ function exportIcs() {
         return;
     }
     try {
-        const blob = new Blob([buildIcsContent()], { type: 'text/calendar;charset=utf-8' });
+        const blob = new Blob([buildIcsContent(document.getElementById('icsFirstWeek').value)], { type: 'text/calendar;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -3717,7 +3669,7 @@ function renderCompareModal() {
     const schedules = state.schedules;
 
     const perSchedule = schedules.map(t => {
-        const courses = t.courses.map(findCourseById).filter(Boolean);
+        const courses = t.courses.map(id => findCourseInTabById(t.id, id)).filter(Boolean);
         const units = courses.reduce((sum, c) => sum + c.units, 0);
         const cost = courses.reduce((sum, c) => {
             const p = getCoursePrice(c);
@@ -3822,7 +3774,7 @@ function runFriendSync() {
     // Shared class times per day: overlaps between MY schedule and MY
     // FRIEND's schedule (hours when both are in class — together or apart)
     const sharedTimes = [];
-    CONFIG.DAYS.forEach(day => {
+    [...CONFIG.DAYS, 'جمعه'].forEach(day => {
         const mine = (busy.mine[day] || []).slice().sort((a, b) => a[0] - b[0]);
         const theirs = (busy.friend[day] || []).slice().sort((a, b) => a[0] - b[0]);
         const overlaps = [];
@@ -3972,6 +3924,7 @@ function setOverlayFromFriendLink(rawLink) {
 }
 
 function enterOverlayMode() {
+    if (isMobileViewport()) setMobileView('schedule');
     elements.scheduleContainer.classList.add('compare-overlay-mode');
     lastRenderWasStructural = true; // grid may widen → rebuild plays entrance
     renderSchedule();
@@ -3997,7 +3950,7 @@ function renderOverlayBlocks() {
     if (!state.overlaySchedule) return;
     const ov = state.overlaySchedule;
     ov.ids.forEach(courseId => {
-        const course = findCourseById(courseId);
+        const course = ov.source === 'tab' ? findCourseInTabById(ov.tabId, courseId) : findCourseById(courseId);
         if (!course) return;
         course.schedule.forEach(slot => {
             const startCell = elements.scheduleBody.querySelector(
@@ -4035,6 +3988,11 @@ function updateOverlayLegend() {
 // ═══════════════════════════════════════════════════════════════
 
 function openExportsModal() {
+    const hasAlternating = state.selectedCourses.some(id =>
+        findCourseById(id)?.schedule.some(slot => slot.cadence === 'biweekly'));
+    document.getElementById('icsWeekField').hidden = !hasAlternating;
+    document.getElementById('icsStartDate').textContent =
+        icsFirstOccurrenceDate().toLocaleDateString('fa-IR', { timeZone: 'UTC' });
     elements.exportsModal.classList.add('active');
 }
 
@@ -4157,9 +4115,11 @@ function showCourseModal(course) {
         });
     });
 
-    // Hide remove button if course is not selected
-    elements.btnRemoveCourse.style.display =
-        state.selectedCourses.includes(getCourseId(course)) ? '' : 'none';
+    elements.btnRemoveCourse.hidden = !isCourseSelected;
+    const add = document.getElementById('btnAddFromInfo');
+    add.hidden = isCourseSelected || !isSelectable(course);
+    add.textContent = isValidationEnabled('duplicate') && getSelectedVariantId(course.code)
+        ? 'تغییر به این گروه' : 'افزودن به برنامه';
 
     elements.courseModal.classList.add('active');
 }
@@ -4268,7 +4228,7 @@ function forceAddConflict() {
     state.unitsWarned = false;
     saveSchedules();
     updateSummary();
-    refreshLists();
+    [...removedIds, pending.courseId].forEach(patchCardSelectionState);
     renderSchedule();
     renderScheduleTabs();
     // One history entry for the whole fix — Undo/Redo behave like any add
@@ -4980,7 +4940,7 @@ function applyDatasetReportChoices() {
     capOffTabs.forEach(tabId => {
         const tab = state.schedules.find(t => t.id === tabId);
         if (!tab) return;
-        tab.validationOverrides = { ...getValidationOverrides(), capacity: false };
+        tab.validationOverrides = { ...DEFAULT_VALIDATIONS, ...tab.validationOverrides, capacity: false };
     });
 
     // Clean exceptions for courses that were replaced/removed
@@ -5020,7 +4980,8 @@ function rematchSnapshotFor(item) {
 
 /** Invalidate O(1) course lookup (call after ANY dataset/degree change) */
 function invalidateCourseIndex() {
-    courseIndexKey = '';
+    indexedCourses = null;
+    lastRenderWasStructural = true;
 }
 
 function applyCustomData(text, { silent = false } = {}) {
@@ -5037,6 +4998,7 @@ function applyCustomData(text, { silent = false } = {}) {
     state.customCourses = courses;
     state.customActive = true;
     invalidateCourseIndex();
+    populateDegreeSelect();
     saveCustomData(text);
 
     saveSchedules();
@@ -5068,6 +5030,7 @@ function restoreDefaultData() {
     state.customCourses = [];
     state.customActive = false;
     invalidateCourseIndex();
+    populateDegreeSelect();
     clearCustomData();
 
     saveSchedules();
@@ -5092,22 +5055,39 @@ function restoreDefaultData() {
 // EXPORT FUNCTIONS
 // ═══════════════════════════════════════════════════════════════
 
-/**
- * Export the schedule TABLE as PDF (light theme snapshot, supports Persian)
- */
+// Keep PDF libraries off the startup path, share concurrent loads and
+// allow another attempt if the CDN is temporarily unavailable.
+let pdfReady;
+function loadPdfLibraries() {
+    if (pdfReady) return pdfReady;
+    const load = (name, path) => new Promise((resolve, reject) => {
+        if (window[name]) return resolve();
+        const script = document.createElement('script');
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/' + path;
+        script.onload = () => window[name] ? resolve() : reject(new Error(name));
+        script.onerror = () => reject(new Error(name));
+        document.head.append(script);
+    });
+    pdfReady = Promise.all([
+        load('jspdf', 'jspdf/2.5.1/jspdf.umd.min.js'),
+        load('html2canvas', 'html2canvas/1.4.1/html2canvas.min.js')
+    ]).catch(error => {
+        pdfReady = null;
+        throw error;
+    });
+    return pdfReady;
+}
+
 async function exportPDF() {
     if (state.selectedCourses.length === 0) {
         showToast('برنامه خالی است', 'warning');
         return;
     }
 
+    const wrapper = document.createElement('div');
     try {
         showToast('در حال تهیه PDF از جدول...', 'info');
 
-        const { jsPDF } = window.jspdf;
-
-        // Dark wrapper so the exported PDF matches the app's dark theme
-        const wrapper = document.createElement('div');
         wrapper.className = 'dark-mode';
         wrapper.style.cssText = `
             position: fixed; left: -9999px; top: 0; width: 1320px;
@@ -5117,7 +5097,7 @@ async function exportPDF() {
         const totalUnits = getTotalUnits();
         wrapper.innerHTML = `
             <div style="text-align: center; margin-bottom: 14px;">
-                <h1 style="font-size: 22px; margin: 0 0 6px; color: #ffffff;">پیش‌انتخاب واحد - جدول زمان‌بندی</h1>
+                <h1 style="font-size: 22px; margin: 0 0 6px; color: #ffffff;">پیش‌انتخاب واحد - ${escapeHtml(getActiveSchedule()?.name || 'جدول زمان‌بندی')}</h1>
                 <p style="font-size: 12px; color: #a0a0a0; margin: 0;">
                     تاریخ: ${new Date().toLocaleDateString('fa-IR')}
                     | تعداد درس: ${toPersianNumber(state.selectedCourses.length)}
@@ -5127,13 +5107,20 @@ async function exportPDF() {
 
         // Clone the schedule table container
         const tableClone = elements.scheduleContainer.cloneNode(true);
-        tableClone.classList.remove('over-limit');
-        const flag = tableClone.querySelector('.units-flag');
-        if (flag) flag.remove();
+        tableClone.classList.remove('over-limit', 'fit-mode');
+        tableClone.classList.add('show-grid');
+        tableClone.querySelectorAll('.agenda, .schedule-header, .ghost-trail, [aria-hidden="true"].course-block')
+            .forEach(el => el.remove());
+        tableClone.querySelectorAll('.course-block').forEach(block => {
+            block.style.removeProperty('transform');
+            block.style.removeProperty('opacity');
+        });
         wrapper.appendChild(tableClone);
 
+        await loadPdfLibraries();
+        const { jsPDF } = window.jspdf;
         document.body.appendChild(wrapper);
-        await new Promise(r => setTimeout(r, 200));
+        await document.fonts.ready;
 
         // Snapshot resolved colors AFTER the wrapper is attached and laid out
         // (getComputedStyle returns nothing on detached nodes, which would
@@ -5152,13 +5139,12 @@ async function exportPDF() {
 
         const canvas = await html2canvas(wrapper, {
             backgroundColor: '#0a0a0a',
+            windowWidth: 1368,
             scale: 2,
             useCORS: true,
             allowTaint: true
         });
-        document.body.removeChild(wrapper);
-
-        const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+        const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
         const imgData = canvas.toDataURL('image/png');
         const pdfWidth = 297;   // A4 landscape width (mm)
         const pageHeight = 210; // A4 landscape height (mm)
@@ -5168,7 +5154,9 @@ async function exportPDF() {
         let remaining = imgHeight, position = 0, firstPage = true;
         while (remaining > 0) {
             if (!firstPage) pdf.addPage();
-            pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
+            pdf.setFillColor(10, 10, 10);
+            pdf.rect(0, 0, pdfWidth, pageHeight, 'F');
+            pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight, 'schedule', 'FAST');
             firstPage = false;
             remaining -= pageHeight;
             position -= pageHeight;
@@ -5179,6 +5167,8 @@ async function exportPDF() {
     } catch (error) {
         console.error('Error exporting PDF:', error);
         showToast('خطا در تهیه PDF', 'error');
+    } finally {
+        wrapper.remove();
     }
 }
 
@@ -5679,7 +5669,7 @@ function professorMatches(a, b) {
  * data may never differ from the pre-loaded dataset.
  */
 function resolveIoEntry(entry) {
-    const pool = getActiveCourses();
+    const pool = state.customActive ? state.customCourses : state.defaultCourses;
     const byCode = pool.filter(c => c.code === entry.code);
 
     if (!byCode.length) {
@@ -5702,7 +5692,7 @@ function resolveIoEntry(entry) {
             ? c.schedule.length === 0 // both no-time → consistent
             : slotsMatchIo(entry.slots, c.schedule);
         if (unitsOk && profOk && slotsOk) {
-            if (!isCapacityAvailable(c)) {
+            if (isValidationEnabled('capacity') && ioImportValidations?.capacity !== false && !isCapacityAvailable(c)) {
                 return { status: 'rejected', reason: 'ظرفیت این درس تکمیل شده است' };
             }
             return { status: 'resolved', course: c };
@@ -5818,7 +5808,7 @@ function validateIoText(text) {
     }
     resolved.forEach(course => {
         state.selectedCourses.map(findCourseById).filter(Boolean).forEach(current => {
-            if (getCourseId(course) === getCourseId(current)) return; // same course, not a conflict
+            if (course.code === current.code) return; // an incoming group replaces the existing group
             const d = checkConflict(course, current);
             if (d.hasConflict) conflicts.push({
                 a: { source: 'import', ref: course },
@@ -5954,90 +5944,60 @@ function renderIoConflictPair(cf, index) {
         </div>`;
 }
 
-/**
- * Recompute which resolved rows stay visible after each checkbox/radio change:
- * a conflict loser gets its row dimmed (kept visible so the user can switch).
- */
+// Preview and apply must resolve exactly the same choices. An unchecked
+// import cannot displace a course, and replace ignores the existing plan.
+function ioSelection() {
+    const replace = elements.ioModeReplace.checked;
+    const checked = new Set([...elements.ioPreview.querySelectorAll('.io-course-row input:checked')]
+        .map(box => box.dataset.ioCode));
+    const excluded = new Set();
+    const activePairs = ioLastModel.conflicts.map((pair, index) => {
+        const relevant = checked.has(pair.a.ref.code) && (pair.b.source === 'current'
+            ? !replace : checked.has(pair.b.ref.code));
+        if (relevant) {
+            const radio = elements.ioPreview.querySelector(`input[name="io-conflict-${index}"]:checked`);
+            const loser = radio.value === 'a' ? pair.b : pair.a;
+            if (loser.source === 'import') excluded.add(loser.ref.code);
+        }
+        return relevant;
+    });
+    const incoming = ioLastModel.resolved.filter(c => checked.has(c.code) && !excluded.has(c.code));
+    return { incoming, activePairs, replace };
+}
+
 function refreshIoPreviewState() {
     if (!ioLastModel) return;
-    const { conflicts } = ioLastModel;
-
-    // Losers per conflict: side not chosen by its radio
-    const losers = new Set(); // by resolved-course code; or code string of current course
-    conflicts.forEach((cf, index) => {
-        const radios = document.querySelectorAll(`input[name="io-conflict-${index}"]`);
-        const chosen = Array.from(radios).find(r => r.checked);
-        if (!chosen) return;
-        const loserSide = chosen.value === 'a' ? 'b' : 'a';
-        const loser = cf[loserSide];
-        losers.add((loser.source === 'import' ? 'i:' : 'c:') + loser.ref.code);
-    });
-
-    // Dim excluded import rows: lost a conflict radio, or user unchecked
+    const { incoming, activePairs } = ioSelection();
+    const codes = new Set(incoming.map(c => c.code));
     elements.ioPreview.querySelectorAll('.io-course-row').forEach(row => {
-        const code = row.dataset.ioCode;
-        const box = row.querySelector('input[type="checkbox"]');
-        const lostConflict = losers.has('i:' + code);
-        row.classList.toggle('excluded', lostConflict || !box.checked);
+        row.classList.toggle('excluded', !codes.has(row.dataset.ioCode));
     });
-
-    updateIoApplyState();
+    elements.ioPreview.querySelectorAll('.io-conflict-pair').forEach((row, i) => {
+        row.hidden = !activePairs[i];
+    });
+    const section = elements.ioPreview.querySelector('.io-section.conflicts');
+    if (section) {
+        const count = activePairs.filter(Boolean).length;
+        section.hidden = !count;
+        section.querySelector('.io-count').textContent = toPersianNumber(count);
+    }
+    elements.ioImportFooter.hidden = !ioLastModel.resolved.length;
+    elements.btnIoApply.disabled = !incoming.length;
 }
 
-/** Enable/disable the apply footer from the current preview state */
-function updateIoApplyState() {
-    const checked = elements.ioPreview.querySelectorAll('.io-course-row input[type="checkbox"]:checked');
-    elements.ioImportFooter.hidden =
-        !ioLastModel ||
-        (!ioLastModel.resolved.length && !ioLastModel.rejected.length);
-    const mode = elements.ioModeReplace.checked ? 'replace' : 'add';
-    const anyPicks = mode === 'replace'
-        ? checked.length > 0
-        : checked.length > 0 || state.selectedCourses.length > 0;
-    elements.btnIoApply.disabled = !anyPicks;
-}
-
-/** Compute the final course list from the preview and apply it to the ACTIVE tab */
 function applyIoImport() {
     if (!ioLastModel) return;
-    const { resolved, conflicts } = ioLastModel;
-    const mode = elements.ioModeReplace.checked ? 'replace' : 'add';
-
-    // Courses excluded by losing a conflict radio
-    const lost = new Set();
-    conflicts.forEach((cf, index) => {
-        const chosen = document.querySelector(`input[name="io-conflict-${index}"]:checked`);
-        if (!chosen) return;
-        const loserSide = chosen.value === 'a' ? 'b' : 'a';
-        const loser = cf[loserSide];
-        lost.add(loser.ref.code);
+    const { incoming, replace } = ioSelection();
+    if (!incoming.length) return;
+    const mode = replace ? 'replace' : 'add';
+    const before = [...state.selectedCourses];
+    const kept = replace ? [] : before.filter(id => {
+        const current = findCourseById(id);
+        return current && !incoming.some(c => c.code === current.code || checkConflict(c, current).hasConflict);
     });
-
-    // Checked resolved rows minus conflict losers
-    const checked = new Map(
-        Array.from(elements.ioPreview.querySelectorAll('.io-course-row input[type="checkbox"]:checked'))
-            .map(box => [box.dataset.ioCode, true])
-    );
-    const finalIds = resolved
-        .filter(c => checked.has(c.code) && !lost.has(c.code))
-        .map(getCourseId);
-
-    // Build the target list: replace = imports only; add = current + imports.
-    // Same course code must never appear twice (addCourse rule: a course is
-    // taken once regardless of group) — the NEW import wins over an old group.
-    const base = mode === 'replace' ? [] : state.selectedCourses.slice();
-    const target = base.map(id => findCourseById(id)).filter(Boolean);
-    finalIds.forEach(id => {
-        const course = findCourseById(id);
-        if (!course) return;
-        // drop any existing entry of the same code (including the exact same id)
-        for (let i = target.length - 1; i >= 0; i--) {
-            if (target[i].code === course.code) target.splice(i, 1);
-        }
-        target.push(course);
-    });
-
-    state.selectedCourses = target.map(getCourseId);
+    const finalIds = incoming.map(getCourseId);
+    state.selectedCourses = [...kept, ...finalIds];
+    pushHistory(before);
 
     // Validation switches from the file stick to this tab
     if (ioImportValidations) applyValidationsToTab(state.activeScheduleId, ioImportValidations);
@@ -6061,7 +6021,7 @@ function applyIoImport() {
     );
 
     const total = getTotalUnits();
-    if (total > CONFIG.MAX_UNITS) {
+    if (isValidationEnabled('units') && total > CONFIG.MAX_UNITS) {
         showToast(`هشدار: جمع واحدها (${formatUnits(total)}) از ${toPersianNumber(CONFIG.MAX_UNITS)} واحد مجاز بیشتر شد!`, 'warning');
     }
 }
@@ -6134,8 +6094,8 @@ function setupIoFeature() {
         elements.ioFileInput.value = ''; // allow re-picking the same file
     });
 
-    elements.ioModeAdd.addEventListener('change', updateIoApplyState);
-    elements.ioModeReplace.addEventListener('change', updateIoApplyState);
+    elements.ioModeAdd.addEventListener('change', refreshIoPreviewState);
+    elements.ioModeReplace.addEventListener('change', refreshIoPreviewState);
     elements.btnIoApply.addEventListener('click', applyIoImport);
 
     // Overlay/X close handled globally (closeAllModals + .modal-overlay click)
@@ -6166,7 +6126,7 @@ function setupDockMenu() {
         isDockOpen() ? closeDockMenu() : openDockMenu();
     });
     elements.dockBackdrop.addEventListener('click', closeDockMenu);
-    // Every action inside the sheet closes it first, then runs its own listener
+    // Dismiss the sheet after an action is chosen.
     elements.dockSheet.addEventListener('click', (e) => {
         if (e.target.closest('.bar-btn')) closeDockMenu();
     });
@@ -6492,7 +6452,7 @@ function showToast(message, type = 'info') {
 
     toast.innerHTML = `
         <span class="toast-icon">${icons[type] || icons.info}</span>
-        <span class="toast-message">${message}</span>`;
+        <span class="toast-message">${escapeHtml(message)}</span>`;
 
     // FLIP: nudge already-visible toasts out of the way BEFORE appending
     if (window.Motion) Motion.toastsShift(elements.toastContainer, null);
@@ -6561,6 +6521,22 @@ function setupEventListeners() {
     elements.viewBtnSchedule.addEventListener('click', () => setMobileView('schedule'));
     elements.viewBtnCourses.addEventListener('click', () => setMobileView('courses'));
 
+    document.getElementById('quickAvailable').addEventListener('click', () => {
+        state.filters.onlyAvailable = !state.filters.onlyAvailable;
+        if (state.filters.onlyAvailable) state.filters.onlyFull = false;
+        syncFilterBars();
+        showSearchResults();
+    });
+    document.getElementById('startPicking').addEventListener('click', () => setMobileView('courses'));
+    document.getElementById('toggleLayout').addEventListener('click', () => {
+        preferGrid = !preferGrid;
+        renderAgenda();
+        animateEntry(preferGrid ? elements.scheduleContainer.querySelector('.table-region') : document.getElementById('agenda'));
+    });
+    elements.searchInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') elements.searchInput.blur();
+    });
+
     // Mobile filters bottom-sheet
     elements.btnOpenFilters.addEventListener('click', () => setFiltersModalOpen(true));
     elements.closeFiltersModal.addEventListener('click', () => setFiltersModalOpen(false));
@@ -6587,16 +6563,15 @@ function setupEventListeners() {
     });
 
     // Live search on the courses page (results always visible there)
-    // Debounced: typing a full word costs ONE windowed render, not one per keystroke
-    elements.searchInput.addEventListener('input', debounceFn(() => showSearchResults(false), 140));
+    elements.searchInput.addEventListener('input', debounceFn(showSearchResults, 140));
 
     elements.searchClear.addEventListener('click', () => {
         elements.searchInput.value = '';
-        showSearchResults(true);
+        showSearchResults();
         elements.searchInput.focus();
     });
 
-    // Desktop panel search (debounced — 1282 cards are not re-rendered per keystroke)
+    // Desktop panel search
     elements.panelSearch.addEventListener('input', debounceFn(() => renderPanelList(), 140));
     elements.panelSearchClear.addEventListener('click', () => {
         elements.panelSearch.value = '';
@@ -6739,7 +6714,7 @@ function setupEventListeners() {
         desktopMq.addEventListener('change', (e) => { if (!e.matches) setExpanded(false); });
     }
 
-    // Mobile floating action dock — same actions as the controls above
+    // Mobile history controls and tools sheet
     elements.btnUndoM.addEventListener('click', undoSchedule);
     elements.btnRedoM.addEventListener('click', redoSchedule);
     elements.btnViewListM.addEventListener('click', () => {
@@ -6767,13 +6742,7 @@ function setupEventListeners() {
         renderSchedule(); // back to the normal day-rows / hour-columns grid
     };
 
-    const applyFitScale = () => {
-        // Transposed grid columns grow only as wide as their content needs,
-        // so the table already fits the viewport — no transform squeezing.
-        elements.scheduleContainer.style.removeProperty('--fit-scale');
-    };
-
-    const fitOnResize = rafThrottle(() => applyFitScale());
+    const fitOnResize = rafThrottle(() => { if (isFitMode()) renderTransposedSchedule(); });
 
     const toggleFitMode = () => {
         const active = elements.scheduleContainer.classList.toggle('fit-mode');
@@ -6783,7 +6752,6 @@ function setupEventListeners() {
         if (active) {
             document.body.style.overflow = 'hidden';
             renderTransposedSchedule(); // swap to hours-as-rows grid
-            applyFitScale();
             window.addEventListener('resize', fitOnResize);
         } else {
             // classList.toggle above already removed 'fit-mode', so calling
@@ -6800,24 +6768,23 @@ function setupEventListeners() {
 
     elements.btnFitTable.addEventListener('click', toggleFitMode);
 
-    // Crossing the 1024px breakpoint re-renders so the table adopts the
-    // per-breakpoint paddings/cell sizes. Grid orientation no longer
-    // depends on the viewport — the normal grid is universal, fit-mode is
-    // always transposed.
-    const onViewportChange = () => {
-        if (isFitMode()) return; // fit-mode keeps its transposed grid
-        renderSchedule();
-        // Tabs re-render: chips (desktop) <-> dropdown (mobile)
+    // Keyboard and browser chrome resizes must not rebuild the timetable.
+    desktopMq.addEventListener('change', () => {
+        if (isFitMode()) exitFitMode();
+        const mobile = isMobileViewport();
+        const from = mobile ? elements.panelSearch : elements.searchInput;
+        const to = mobile ? elements.searchInput : elements.panelSearch;
+        to.value = from.value;
+        catalogueObserver?.disconnect();
+        elements.resultsList.replaceChildren();
+        elements.panelList.replaceChildren();
+        setMobileView('schedule');
+        renderPanelList();
         renderScheduleTabs();
-        // Cost modal switches between table and card layout per breakpoint
+        renderSchedule();
         if (elements.costModal.classList.contains('active')) renderCostModal();
-        // Leaving mobile always returns to the schedule view
-        if (!isMobileViewport() && activeMobileView !== 'schedule') setMobileView('schedule');
-        syncMobileHeaderVar();
-        placeStatsBar();
-        placeDockIndicator(true); // pill tracks the buttons on any width change
-    };
-    window.addEventListener('resize', rafThrottle(onViewportChange));
+    });
+    window.addEventListener('resize', rafThrottle(() => placeDockIndicator(true)));
 
     // Tap anywhere on the fullscreen overlay (outside the table) exits fit mode
     elements.scheduleContainer.addEventListener('click', (e) => {
@@ -6947,6 +6914,7 @@ function setupEventListeners() {
     // Degree (مقطع) choice filters the whole active dataset live
     elements.degreeSelect.addEventListener('change', () => {
         state.degree = elements.degreeSelect.value;
+        state.filters.professor = '';
         invalidateCourseIndex();
         saveDegree(state.degree);
         populateDegreeSelect(); // keeps the chosen option selected
@@ -6961,6 +6929,16 @@ function setupEventListeners() {
         closeAllModals();
         elements.customDataModal.classList.add('active');
     });
+
+    document.getElementById('btnAddFromInfo').addEventListener('click', () => {
+        const course = state.currentModalCourse;
+        if (!course) return;
+        const current = isValidationEnabled('duplicate') && getSelectedVariantId(course.code);
+        closeAllModals();
+        if (current) swapCourseGroup(current, getCourseId(course));
+        else addCourse(getCourseId(course));
+    });
+    elements.costSummaryItem.addEventListener('click', openCostModal);
 
     // Remove course button (info modal)
     elements.btnRemoveCourse.addEventListener('click', () => {
@@ -6979,7 +6957,9 @@ function setupEventListeners() {
     // Keyboard shortcuts
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-            if (isDockOpen()) {
+            if (isFitMode() && !document.querySelector('.modal-overlay.active')) {
+                exitFitMode();
+            } else if (isDockOpen()) {
                 closeDockMenu();
             } else if (isFilterDrawerOpen()) {
                 setFilterDrawerOpen(false);
@@ -7079,8 +7059,8 @@ async function init() {
     // then import a share link into the active tab or load its saved selection
     loadSchedules();
     const hasShareLink = restoreFromHash();
-    if (!hasShareLink) {
-        loadFromStorage(); // no share link → load saved selections
+    if (!hasShareLink && (state.customActive || state.defaultCourses.length)) {
+        state.selectedCourses = state.selectedCourses.filter(id => findCourseById(id));
     }
     syncSchedulesFromState();
 
@@ -7100,8 +7080,7 @@ async function init() {
     renderPanelList();
     renderSchedule();
     renderScheduleTabs();
-    setMobileView(isMobileViewport() ? 'schedule' : 'schedule');
-    placeDockIndicator(true); // first paint: pill sits under the active tab, no slide
+    setMobileView('schedule');
 
     // Build advanced filter bars (mobile search + desktop drawer)
     rebuildFilterBars();
